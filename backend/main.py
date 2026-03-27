@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, Base
+from .routes import detections
 
 app = FastAPI(title="EchoSense API")
 
@@ -17,6 +18,8 @@ app.add_middleware(
 @app.on_event("startup")
 def startup_event():
     Base.metadata.create_all(bind=engine)
+
+app.include_router(detections.router)
 
 @app.get("/")
 def read_root():
