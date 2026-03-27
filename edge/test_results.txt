@@ -1,0 +1,2 @@
+'\"cd /d c:\Users\aksha\projects\helloworld\wtc-round-2-group-3-dugtrio-1 && python edge\test_vad.py\"' is not recognized as an internal or external command,
+operable program or batch file.
