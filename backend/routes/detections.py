@@ -94,7 +94,7 @@ def create_detections(detections: List[DetectionCreate], db: Session = Depends(g
 def get_detections(
     device_id: Optional[str] = Query(None),
     species: Optional[str] = Query(None),
-    limit: int = Query(100, ge=1, le=1000),
+    limit: int = Query(100, ge=1, le=10000),
     db: Session = Depends(get_db),
 ):
     """
@@ -109,6 +109,17 @@ def get_detections(
         query = query.filter(Detection.species == species)
 
     return query.order_by(Detection.timestamp.desc()).limit(limit).all()
+
+
+@router.get("/api/detections/today")
+def get_today_detections_count(db: Session = Depends(get_db)):
+    """
+    Returns the total count of detections for the current day.
+    """
+    today = datetime.utcnow().date()
+    start_of_today = datetime(today.year, today.month, today.day)
+    count = db.query(func.count(Detection.id)).filter(Detection.timestamp >= start_of_today).scalar()
+    return {"count": count}
 
 
 @router.get("/api/species", response_model=List[SpeciesCount])
