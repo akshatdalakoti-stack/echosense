@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EchoSense | Bio-Acoustic Dashboard</title>
+  <meta name="description" content="EchoSense real-time biodiversity monitoring dashboard." />
+
+  <link href="https://fonts.googleapis.com/css2?family=Inconsolata:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ── TOKENS ─────────────────────────────────────── */
+    :root {
+      --bg:          #0e1010;
+      --bg-2:        #141717;
+      --bg-card:     #1a1e1e;
+      --bg-card2:    #1f2424;
+      --border:      #252b2b;
+      --green:       #22c55e;
+      --green-dim:   #16a34a;
+      --green-glow:  rgba(34,197,94,.25);
+      --amber:       #f59e0b;
+      --red:         #ef4444;
+      --text:        #e2e8f0;
+      --text-muted:  #6b7280;
+      --text-dim:    #374151;
+      --sidebar-w:   200px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inconsolata', monospace;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── TOP BAR ─────────────────────────────────────── */
+    .topbar {
+      height: 56px;
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 0;
+      flex-shrink: 0;
+      z-index: 200;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 3px;
+      color: var(--text);
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+    }
+
+    .logo-icon {
+      width: 22px; height: 22px;
+      border: 2px solid var(--green);
+      border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--green);
+      font-size: 0.65rem;
+    }
+
+    .topbar-stats {
+      display: flex;
+      gap: 0;
+      flex: 1;
+      padding-left: 24px;
+    }
+
+    .top-stat {
+      padding: 0 30px 0 0;
+      border-right: 1px solid var(--border);
+      margin-right: 30px;
+    }
+
+    .top-stat:last-of-type { border-right: none; }
+
+    .top-stat-label {
+      font-size: 0.6rem;
+      letter-spacing: 1.5px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+
+    .top-stat-val {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--green);
+      line-height: 1;
+    }
+
+    .top-stat-val.white { color: var(--text); }
+
+    .live-badge {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.72rem;
+      letter-spacing: 2px;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 5px 14px;
+      border-radius: 20px;
+    }
+
+    .live-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px var(--green);
+      animation: blink 1.5s ease-in-out infinite;
+    }
+
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── BODY LAYOUT ─────────────────────────────────── */
+    .body-wrap {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR ─────────────────────────────────────── */
+    .sidebar {
+      width: var(--sidebar-w);
+      background: var(--bg-2);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow-y: auto;
+      padding-bottom: 16px;
+    }
+
+    .nav-section-label {
+      font-size: 0.6rem;
+      letter-spacing: 2px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      padding: 20px 18px 8px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 18px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: 4px;
+      margin: 1px 8px;
+      transition: background 0.2s, color 0.2s;
+      letter-spacing: 0.5px;
+    }
+
+    .nav-item:hover { background: var(--bg-card); color: var(--text); }
+
+    .nav-item.active {
+      background: rgba(34,197,94,.12);
+      color: var(--green);
+      border: 1px solid rgba(34,197,94,.2);
+    }
+
+    .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+    /* Species list in sidebar bottom */
+    .sidebar-section {
+      margin-top: auto;
+      padding: 0;
+    }
+
+    .sp-section-label {
+      font-size: 0.6rem;
+      letter-spacing: 2px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      padding: 16px 18px 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .sp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 18px;
+      font-size: 0.78rem;
+      color: var(--text);
+      transition: background 0.15s;
+    }
+
+    .sp-row:hover { background: var(--bg-card); }
+
+    .sp-name { flex: 1; }
+
+    .sp-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      margin-right: 6px;
+    }
+
+    .sp-badge.up   { color: var(--green); }
+    .sp-badge.down { color: var(--red); }
+    .sp-badge.flat { color: var(--text-muted); }
+
+    .sp-arrow { font-size: 0.65rem; }
+    .sp-arrow.up   { color: var(--green); }
+    .sp-arrow.down { color: var(--red); }
+    .sp-arrow.flat { color: var(--text-muted); }
+
+    /* ── MAIN CONTENT ────────────────────────────────── */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 16px;
+      gap: 14px;
+    }
+
+    /* ── TOP ROW: Map + Analytics ─────────────────────── */
+    .top-row {
+      display: grid;
+      grid-template-columns: 1fr 260px;
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Map card */
+    .map-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .map-label {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 500;
+      background: #111;
+      color: var(--text);
+      font-size: 0.72rem;
+      letter-spacing: 1.5px;
+      padding: 5px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    #map { flex: 1; }
+
+    .leaflet-container { background: #161a1a !important; }
+    .leaflet-tile {
+      filter: grayscale(1) brightness(0.55) contrast(1.1);
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: var(--bg-card2) !important;
+      border: 1px solid var(--border) !important;
+      color: var(--text) !important;
+      font-family: 'Inconsolata', monospace !important;
+      font-size: 0.78rem !important;
+      border-radius: 6px !important;
+      box-shadow: 0 4px 20px rgba(0,0,0,.5) !important;
+    }
+
+    .leaflet-popup-tip { background: var(--bg-card2) !important; }
+
+    .popup-title { font-weight: 700; color: var(--green); margin-bottom: 5px; letter-spacing: 1px; font-size: 0.8rem; }
+    .popup-row   { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
+    .popup-key   { color: var(--text-muted); }
+    .popup-val   { color: var(--text); font-weight: 600; }
+
+    /* Analytics side panel */
+    .analytics-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      flex-shrink: 0;
+    }
+
+    .panel-card.grow { flex: 1; }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .panel-title {
+      font-size: 0.62rem;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .panel-icon { color: var(--green); font-size: 1rem; }
+
+    /* Richness / Shannon */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .metric-box {
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+    }
+
+    .metric-box-label {
+      font-size: 0.58rem;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .metric-box-val {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1;
+    }
+
+    .metric-box-val.green { color: var(--green); }
+
+    /* Top species */
+    .top-sp-label {
+      font-size: 0.58rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .top-sp-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 5px;
+      font-size: 0.8rem;
+      margin-bottom: 4px;
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .sp-num {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: rgba(34,197,94,.15);
+      border: 1px solid rgba(34,197,94,.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.6rem;
+      color: var(--green);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .sp-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      flex-shrink: 0;
+    }
+
+    /* Ecosystem health */
+    .eco-bar-wrap {
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px 12px;
+    }
+
+    .eco-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 7px;
+    }
+
+    .eco-label { font-size: 0.6rem; letter-spacing: 2px; text-transform: uppercase; color: var(--text-muted); }
+    .eco-status { font-size: 0.68rem; letter-spacing: 1px; color: var(--green); font-weight: 700; }
+
+    .eco-bar-bg {
+      height: 4px;
+      background: var(--bg);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .eco-bar-fill {
+      height: 100%;
+      background: var(--green);
+      border-radius: 2px;
+      width: 82%;
+      box-shadow: 0 0 6px var(--green-dim);
+      transition: width 1s ease;
+    }
+
+    /* ── BOTTOM ROW: Activity Curve ──────────────────── */
+    .bottom-row {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+      flex-shrink: 0;
+      height: 220px;
+    }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .chart-title {
+      font-size: 0.62rem;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+
+    .chart-legend-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .chart-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    select#species-dropdown {
+      background: var(--bg-card2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      font-family: 'Inconsolata', monospace;
+      font-size: 0.75rem;
+      border-radius: 5px;
+      outline: none;
+      cursor: pointer;
+      appearance: none;
+      padding-right: 24px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%236b7280' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+    }
+
+    select#species-dropdown:focus { border-color: var(--green-dim); }
+
+    .chart-canvas-wrap { height: calc(100% - 36px); position: relative; }
+
+    /* ── SCROLLBAR ─────────────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f4949; }
+  </style>
+</head>
+<body>
+
+  <!-- ═══ TOP BAR ══════════════════════════════════════════ -->
+  <div class="topbar">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 12 12" fill="none" width="12" height="12">
+          <circle cx="6" cy="6" r="5" stroke="#22c55e" stroke-width="1.5"/>
+          <path d="M6 2v4l2.5 1.5" stroke="#22c55e" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      ECHO SENSE
+    </div>
+
+    <div class="topbar-stats">
+      <div class="top-stat">
+        <div class="top-stat-label">Detections Today</div>
+        <div class="top-stat-val" id="stat-today">—</div>
+      </div>
+      <div class="top-stat">
+        <div class="top-stat-label">Active Nodes</div>
+        <div class="top-stat-val white" id="stat-nodes">—</div>
+      </div>
+    </div>
+
+    <div class="live-badge">
+      <div class="live-dot"></div>
+      LIVE FEED
+    </div>
+  </div>
+
+  <!-- ═══ BODY ═════════════════════════════════════════════ -->
+  <div class="body-wrap">
+
+    <!-- SIDEBAR -->
+    <nav class="sidebar">
+      <div class="nav-section-label">Navigation</div>
+
+      <div class="nav-item active" onclick="setNav(this)">
+        <svg viewBox="0 0 16 16" fill="none">
+          <rect x="1" y="1" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="9" y="1" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="1" y="9" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/>
+          <rect x="9" y="9" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.4"/>
+        </svg>
+        Dashboard
+      </div>
+
+      <div class="nav-item" onclick="setNav(this)">
+        <svg viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 1.5v13M1.5 8h13M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="1" opacity=".5"/>
+        </svg>
+        Map View
+      </div>
+
+      <div class="nav-item" onclick="setNav(this)">
+        <svg viewBox="0 0 16 16" fill="none">
+          <path d="M2 12l4-5 3 3 3-6 2 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Analytics
+      </div>
+
+      <div class="nav-item" onclick="setNav(this)">
+        <svg viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        Settings
+      </div>
+
+      <!-- Species list bottom -->
+      <div class="sidebar-section">
+        <div class="sp-section-label">Species List</div>
+        <div id="sidebar-species">
+          <!-- populated by JS -->
+        </div>
+      </div>
+    </nav>
+
+    <!-- MAIN -->
+    <div class="main">
+
+      <!-- TOP ROW -->
+      <div class="top-row">
+
+        <!-- MAP -->
+        <div class="map-card">
+          <div class="map-label">FIELD NODE DEPLOYMENT</div>
+          <div id="map"></div>
+        </div>
+
+        <!-- ANALYTICS PANEL -->
+        <div class="analytics-panel">
+          <div class="panel-card grow">
+            <div class="panel-header">
+              <span class="panel-title">Diversity Analytics</span>
+              <span class="panel-icon">⚡</span>
+            </div>
+
+            <div class="metrics-row">
+              <div class="metric-box">
+                <div class="metric-box-label">Richness</div>
+                <div class="metric-box-val" id="richness-val">—</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-box-label">Shannon</div>
+                <div class="metric-box-val green" id="shannon-val">—</div>
+              </div>
+            </div>
+
+            <div class="top-sp-label">Top Species Detected</div>
+            <div id="top-species-list">
+              <!-- populated by JS -->
+            </div>
+          </div>
+
+          <!-- Ecosystem Health -->
+          <div class="eco-bar-wrap">
+            <div class="eco-row">
+              <span class="eco-label">Ecosystem Health</span>
+              <span class="eco-status" id="eco-status">OPTIMAL</span>
+            </div>
+            <div class="eco-bar-bg">
+              <div class="eco-bar-fill" id="eco-bar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM ROW: Activity Chart -->
+      <div class="bottom-row">
+        <div class="chart-header">
+          <div class="chart-controls">
+            <span class="chart-title">Activity Curve</span>
+            <select id="species-dropdown">
+              <option value="">All Species</option>
+            </select>
+          </div>
+          <div class="chart-legend">
+            <div class="chart-legend-dot"></div>
+            DETECTIONS
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="activityChart"></canvas>
+        </div>
+      </div>
+
+    </div><!-- .main -->
+  </div><!-- .body-wrap -->
+
+  <script>
+    // ─── NAV ────────────────────────────────────────────────
+    function setNav(el) {
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    // ─── MAP ────────────────────────────────────────────────
+    const map = L.map('map', { zoomControl: false }).setView([20, 78], 4);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    const deviceMarkers = {};
+
+    function statusColor(s) {
+      if (s === 'online')  return '#22c55e';
+      if (s === 'stale')   return '#f59e0b';
+      return '#ef4444';
+    }
+
+    function makeMarkerIcon(color) {
+      return L.divIcon({
+        className: '',
+        html: `<div style="
+          width:13px;height:13px;border-radius:50%;
+          background:${color};
+          border:2.5px solid rgba(255,255,255,0.25);
+          box-shadow:0 0 0 4px ${color}33, 0 0 10px ${color}66;
+        "></div>`,
+        iconSize: [13,13], iconAnchor: [6,6], popupAnchor: [0,-8]
+      });
+    }
+
+    function popupHTML(dev) {
+      return `<div class="popup-title">${(dev.site_name || dev.id || 'DEVICE').toUpperCase()}</div>
+        <div class="popup-row"><span class="popup-key">ID</span><span class="popup-val">${dev.id}</span></div>
+        <div class="popup-row"><span class="popup-key">STATUS</span><span class="popup-val">${(dev.status||'—').toUpperCase()}</span></div>
+        <div class="popup-row"><span class="popup-key">BATTERY</span><span class="popup-val">${dev.battery_pct??'—'}%</span></div>
+        <div class="popup-row"><span class="popup-key">COORDS</span><span class="popup-val">${(dev.lat||0).toFixed(2)}, ${(dev.lng||0).toFixed(2)}</span></div>`;
+    }
+
+    async function refreshDevices() {
+      try {
+        const res = await fetch('/api/devices');
+        if (!res.ok) throw new Error();
+        const devices = await res.json();
+
+        let online = 0;
+        devices.forEach(dev => {
+          if (!dev.lat || !dev.lng) return;
+          if (dev.status === 'online') online++;
+          const color = statusColor(dev.status);
+          if (deviceMarkers[dev.id]) {
+            deviceMarkers[dev.id].setLatLng([dev.lat, dev.lng]).setIcon(makeMarkerIcon(color)).setPopupContent(popupHTML(dev));
+          } else {
+            deviceMarkers[dev.id] = L.marker([dev.lat, dev.lng], { icon: makeMarkerIcon(color) })
+              .addTo(map).bindPopup(popupHTML(dev));
+          }
+        });
+
+        document.getElementById('stat-nodes').textContent = `${online}/${devices.length}`;
+      } catch(e) { console.warn('[devices]', e); }
+    }
+
+    // ─── DETECTIONS TODAY ───────────────────────────────────
+    async function refreshToday() {
+      try {
+        let total = null;
+        try {
+          const r = await fetch('/api/detections/today');
+          if (r.ok) { const d = await r.json(); total = d.total ?? d.count ?? null; }
+        } catch {}
+        if (total === null) {
+          const today = new Date().toISOString().split('T')[0];
+          const r = await fetch('/api/detections?limit=9999');
+          if (r.ok) {
+            const list = await r.json();
+            total = list.filter(d => (d.timestamp||'').startsWith(today)).length;
+          }
+        }
+        document.getElementById('stat-today').textContent =
+          total != null ? Number(total).toLocaleString() : '—';
+      } catch(e) { console.warn('[today]', e); }
+    }
+
+    // ─── SPECIES SIDEBAR ────────────────────────────────────
+    const TRENDS = ['up','down','flat','up','down'];
+
+    async function refreshSpecies() {
+      try {
+        const res = await fetch('/api/species');
+        if (!res.ok) throw new Error();
+        const species = await res.json();
+
+        const sidebar = document.getElementById('sidebar-species');
+        sidebar.innerHTML = species.slice(0, 8).map((s, i) => {
+          const name  = s.species || s.name || s.id || '—';
+          const count = s.count || s.total || 0;
+          const trend = TRENDS[i % TRENDS.length];
+          const arrow = trend === 'up' ? '↑' : trend === 'down' ? '↓' : '—';
+          return `<div class="sp-row">
+            <span class="sp-name">${name}</span>
+            <span class="sp-badge ${trend}">${count}</span>
+            <span class="sp-arrow ${trend}">${arrow}</span>
+          </div>`;
+        }).join('');
+
+        // Populate chart dropdown once
+        const dd = document.getElementById('species-dropdown');
+        if (dd.options.length <= 1) {
+          species.forEach(s => {
+            const name = s.species || s.name || s.id || '';
+            dd.add(new Option(name, name));
+          });
+        }
+      } catch(e) {
+        document.getElementById('sidebar-species').innerHTML =
+          '<div style="padding:10px 18px;font-size:.75rem;color:#6b7280">No data</div>';
+        console.warn('[species]', e);
+      }
+    }
+
+    // ─── DIVERSITY ─────────────────────────────────────────
+    async function refreshDiversity() {
+      try {
+        const res = await fetch('/api/analytics/diversity');
+        if (!res.ok) throw new Error();
+        const d = await res.json();
+
+        document.getElementById('richness-val').textContent =
+          d.species_richness ?? d.richness ?? '—';
+        document.getElementById('shannon-val').textContent =
+          d.shannon_index != null ? Number(d.shannon_index).toFixed(2) : '—';
+
+        const top = d.top_species || [];
+        document.getElementById('top-species-list').innerHTML = top.slice(0,3).map((s,i) => {
+          const name = s.species || s.name || s;
+          return `<div class="top-sp-item">
+            <div class="sp-num">${String(i+1).padStart(2,'0')}</div>
+            <div class="sp-dot"></div>
+            ${name}
+          </div>`;
+        }).join('');
+
+        // Ecosystem health bar
+        const si = d.shannon_index ?? 0;
+        const pct = Math.min(100, Math.round((si / 4) * 100));
+        document.getElementById('eco-bar').style.width = pct + '%';
+        document.getElementById('eco-status').textContent =
+          pct >= 70 ? 'OPTIMAL' : pct >= 40 ? 'MODERATE' : 'LOW';
+
+      } catch(e) {
+        console.warn('[diversity]', e);
+        document.getElementById('top-species-list').innerHTML =
+          '<div style="font-size:.75rem;color:#6b7280;padding:4px 0">API unavailable</div>';
+      }
+    }
+
+    // ─── ACTIVITY CHART ────────────────────────────────────
+    const actCtx = document.getElementById('activityChart').getContext('2d');
+    const activityChart = new Chart(actCtx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          data: [],
+          borderColor: '#22c55e',
+          backgroundColor: (ctx) => {
+            const g = ctx.chart.ctx.createLinearGradient(0,0,0,ctx.chart.height);
+            g.addColorStop(0,'rgba(34,197,94,.25)');
+            g.addColorStop(1,'rgba(34,197,94,.01)');
+            return g;
+          },
+          borderWidth: 2,
+          fill: true,
+          tension: 0.4,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          pointHoverBackgroundColor: '#22c55e'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 600 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#1a1e1e',
+            borderColor: '#252b2b',
+            borderWidth: 1,
+            titleColor: '#22c55e',
+            bodyColor: '#e2e8f0',
+            titleFont: { family: 'Inconsolata', size: 11 },
+            bodyFont:  { family: 'Inconsolata', size: 11 },
+            callbacks: {
+              title: items => `Hour ${items[0].label}:00`,
+              label:  item => ` ${item.formattedValue} detections`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid:  { color: 'rgba(37,43,43,.6)', drawBorder: false },
+            ticks: { color: '#4b5563', font: { family: 'Inconsolata', size: 9 }, maxRotation: 0 }
+          },
+          y: {
+            grid:  { color: 'rgba(37,43,43,.6)', drawBorder: false },
+            ticks: { color: '#4b5563', font: { family: 'Inconsolata', size: 9 } },
+            beginAtZero: true
+          }
+        }
+      }
+    });
+
+    async function refreshChart() {
+      try {
+        const sp  = document.getElementById('species-dropdown').value;
+        const url = sp
+          ? `/api/analytics/activity-curve?species=${encodeURIComponent(sp)}`
+          : '/api/analytics/activity-curve';
+        const res = await fetch(url);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+
+        let labels = [], values = [];
+        if (Array.isArray(data)) {
+          labels = data.map(d => d.hour ?? d.time ?? d.label ?? '?');
+          values = data.map(d => d.mean_detections ?? d.count ?? d.value ?? 0);
+        } else if (data.hours) {
+          labels = data.hours; values = data.mean_detections;
+        } else if (data.data) {
+          labels = data.data.map(d => d.hour ?? d.time);
+          values = data.data.map(d => d.mean_detections ?? d.count ?? 0);
+        }
+
+        activityChart.data.labels = labels;
+        activityChart.data.datasets[0].data = values;
+        activityChart.update();
+      } catch(e) { console.warn('[chart]', e); }
+    }
+
+    // ─── EVENTS ────────────────────────────────────────────
+    document.getElementById('species-dropdown').addEventListener('change', refreshChart);
+
+    // ─── INIT + POLL ────────────────────────────────────────
+    refreshDevices();
+    refreshSpecies();
+    refreshToday();
+    refreshDiversity();
+    refreshChart();
+
+    setInterval(refreshDevices,  30000);
+    setInterval(refreshSpecies,  30000);
+    setInterval(refreshToday,    30000);
+    setInterval(refreshDiversity,30000);
+    setInterval(refreshChart,    30000);
+  </script>
+</body>
+</html>
