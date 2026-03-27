@@ -1,0 +1,125 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from pydantic import BaseModel, validator
+from datetime import datetime
+from typing import Optional, List
+
+from ..database import get_db, Detection
+
+router = APIRouter()
+
+
+# ── Pydantic Schemas ────────────────────────────────────────────
+
+class DetectionCreate(BaseModel):
+    device_id: str
+    species: str
+    confidence: float
+    timestamp: datetime
+    latitude: float
+    longitude: float
+    battery_pct: int
+    temp_c: int
+
+    @validator("confidence")
+    def confidence_must_be_valid(cls, v):
+        if v < 0.3:
+            raise ValueError("confidence must be >= 0.3")
+        return v
+
+
+class DetectionOut(BaseModel):
+    id: int
+    device_id: str
+    species: str
+    confidence: float
+    timestamp: datetime
+    latitude: float
+    longitude: float
+    battery_pct: int
+    temp_c: int
+
+    class Config:
+        from_attributes = True
+
+
+class SpeciesCount(BaseModel):
+    species: str
+    count: int
+
+
+# ── Routes ──────────────────────────────────────────────────────
+
+@router.post("/api/detections", response_model=List[DetectionOut])
+def create_detections(detections: List[DetectionCreate], db: Session = Depends(get_db)):
+    """
+    Accept a JSON list of detection objects.
+    - Validates confidence >= 0.3 (handled by Pydantic)
+    - Checks for duplicate (device_id + timestamp + species) before inserting
+    """
+    created = []
+    for det in detections:
+        # Check for duplicate
+        existing = db.query(Detection).filter(
+            Detection.device_id == det.device_id,
+            Detection.timestamp == det.timestamp,
+            Detection.species == det.species,
+        ).first()
+
+        if existing:
+            continue  # Skip duplicates silently
+
+        new_detection = Detection(
+            device_id=det.device_id,
+            species=det.species,
+            confidence=det.confidence,
+            timestamp=det.timestamp,
+            latitude=det.latitude,
+            longitude=det.longitude,
+            battery_pct=det.battery_pct,
+            temp_c=det.temp_c,
+        )
+        db.add(new_detection)
+        created.append(new_detection)
+
+    db.commit()
+    for d in created:
+        db.refresh(d)
+
+    return created
+
+
+@router.get("/api/detections", response_model=List[DetectionOut])
+def get_detections(
+    device_id: Optional[str] = Query(None),
+    species: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """
+    Query detections with optional filters.
+    Returns list ordered by timestamp descending.
+    """
+    query = db.query(Detection)
+
+    if device_id:
+        query = query.filter(Detection.device_id == device_id)
+    if species:
+        query = query.filter(Detection.species == species)
+
+    return query.order_by(Detection.timestamp.desc()).limit(limit).all()
+
+
+@router.get("/api/species", response_model=List[SpeciesCount])
+def get_species(db: Session = Depends(get_db)):
+    """
+    Returns list of distinct species with total detection count.
+    """
+    results = (
+        db.query(Detection.species, func.count(Detection.id).label("count"))
+        .group_by(Detection.species)
+        .order_by(func.count(Detection.id).desc())
+        .all()
+    )
+    return [SpeciesCount(species=row[0], count=row[1]) for row in results]
