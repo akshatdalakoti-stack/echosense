@@ -93,6 +93,8 @@ class LocalBuffer:
         self.batch_size: int = batch_size
         self.request_timeout: int = request_timeout
         self._ensure_csv()
+        self.prune(max_age_days=30)
+
 
     # ------------------------------------------------------------------
     # Public API
