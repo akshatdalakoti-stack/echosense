@@ -1,0 +1,580 @@
+"""
+edge/simulator.py — Edge audio-analysis simulator
+==================================================
+Processes every .wav file in a directory (or a single file), runs Voice
+Activity Detection (VAD) and BirdNET species identification, discards
+detections below a confidence threshold, then POSTs surviving detections to
+a remote ingest endpoint.  Falls back to :class:`LocalBuffer` on network
+failure so that no detections are lost.
+
+Usage
+-----
+    # Normal mode – analyse real WAV files
+    python simulator.py --audio-dir ./recordings --server http://localhost:8000/api/detections
+
+    # Demo mode – generate fake detections without any real audio I/O
+    python simulator.py --demo
+
+    # Full option reference
+    python simulator.py --help
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import random
+import sys
+import time
+import wave
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import requests
+
+# ---------------------------------------------------------------------------
+# Optional heavy-weight imports (VAD / BirdNET) — fail gracefully
+# ---------------------------------------------------------------------------
+
+try:
+    import webrtcvad  # pip install webrtcvad
+    _WEBRTCVAD_AVAILABLE = True
+except ImportError:
+    _WEBRTCVAD_AVAILABLE = False
+
+try:
+    from birdnetlib import Recording  # pip install birdnetlib
+    from birdnetlib.analyzer import Analyzer
+    _BIRDNET_AVAILABLE = True
+except ImportError:
+    _BIRDNET_AVAILABLE = False
+
+# ---------------------------------------------------------------------------
+# Local imports
+# ---------------------------------------------------------------------------
+
+# Allow running from any directory
+sys.path.insert(0, str(Path(__file__).parent))
+from buffer import LocalBuffer  # noqa: E402
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)-8s  %(name)s — %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
+logger = logging.getLogger("simulator")
+
+# ---------------------------------------------------------------------------
+# Constants / defaults
+# ---------------------------------------------------------------------------
+
+DEFAULT_SERVER_URL: str = "http://localhost:8000/api/detections"
+DEFAULT_AUDIO_DIR: Path = Path("./recordings")
+DEFAULT_CONFIDENCE: float = 0.65
+DEFAULT_SLEEP: int = 5            # seconds between processing loops
+REQUEST_TIMEOUT: int = 10         # seconds
+
+# Fake species pool used in --demo mode
+_DEMO_SPECIES: List[str] = [
+    "Turdus migratorius",       # American Robin
+    "Cyanocitta cristata",      # Blue Jay
+    "Cardinalis cardinalis",    # Northern Cardinal
+    "Zenaida macroura",         # Mourning Dove
+    "Melospiza melodia",        # Song Sparrow
+    "Poecile atricapillus",     # Black-capped Chickadee
+    "Sitta carolinensis",       # White-breasted Nuthatch
+    "Spinus tristis",           # American Goldfinch
+    "Setophaga ruticilla",      # American Redstart
+    "Vireo olivaceus",          # Red-eyed Vireo
+]
+
+# ---------------------------------------------------------------------------
+# VAD helper
+# ---------------------------------------------------------------------------
+
+
+def _read_wav_pcm(wav_path: Path) -> tuple[bytes, int]:
+    """
+    Read a WAV file and return raw PCM bytes + sample rate.
+
+    Limitations: mono, 16-bit PCM only (webrtcvad requirement).
+    """
+    with wave.open(str(wav_path), "rb") as wf:
+        n_channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        n_frames = wf.getnframes()
+        raw = wf.readframes(n_frames)
+
+    if n_channels != 1 or sampwidth != 2:
+        raise ValueError(
+            f"{wav_path.name}: expected mono 16-bit PCM "
+            f"(got channels={n_channels}, sampwidth={sampwidth})"
+        )
+    return raw, framerate
+
+
+def run_vad(wav_path: Path, aggressiveness: int = 2) -> bool:
+    """
+    Return ``True`` if the WAV file contains voiced / bird-call audio.
+
+    Uses webrtcvad when available; degrades gracefully to *always pass*
+    when the library is not installed so that BirdNET can still run.
+
+    Parameters
+    ----------
+    wav_path : Path
+        Path to a mono, 16-bit PCM WAV file.
+    aggressiveness : int
+        webrtcvad aggressiveness level 0–3 (higher = more aggressive filtering).
+    """
+    if not _WEBRTCVAD_AVAILABLE:
+        logger.debug("webrtcvad not available — skipping VAD for %s", wav_path.name)
+        return True
+
+    try:
+        pcm, rate = _read_wav_pcm(wav_path)
+    except (wave.Error, ValueError) as exc:
+        logger.warning("VAD read error (%s): %s", wav_path.name, exc)
+        return False
+
+    # webrtcvad supports 8 / 16 / 32 kHz and 10 / 20 / 30 ms frames
+    if rate not in (8000, 16000, 32000):
+        logger.debug(
+            "VAD: unsupported sample rate %d Hz for %s — skipping VAD",
+            rate, wav_path.name,
+        )
+        return True
+
+    vad = webrtcvad.Vad(aggressiveness)
+    frame_duration_ms = 30            # ms
+    frame_size = int(rate * frame_duration_ms / 1000) * 2  # bytes (16-bit)
+
+    voiced_frames = 0
+    total_frames = 0
+
+    for i in range(0, len(pcm) - frame_size + 1, frame_size):
+        frame = pcm[i : i + frame_size]
+        if len(frame) < frame_size:
+            break
+        try:
+            if vad.is_speech(frame, rate):
+                voiced_frames += 1
+        except Exception:
+            pass
+        total_frames += 1
+
+    if total_frames == 0:
+        return False
+
+    voiced_ratio = voiced_frames / total_frames
+    logger.debug(
+        "VAD %s: %.1f%% voiced frames", wav_path.name, voiced_ratio * 100
+    )
+    return voiced_ratio >= 0.10  # at least 10 % voiced energy is enough
+
+
+# ---------------------------------------------------------------------------
+# BirdNET helper
+# ---------------------------------------------------------------------------
+
+
+def run_birdnet(wav_path: Path) -> List[Dict[str, Any]]:
+    """
+    Run BirdNET on *wav_path* and return a list of detection dicts.
+
+    Each dict contains at minimum:
+        ``species``    – scientific name
+        ``common_name``– English common name
+        ``confidence`` – float in [0, 1]
+        ``start_time`` – start of detection window (seconds)
+        ``end_time``   – end of detection window (seconds)
+
+    Returns an empty list when BirdNET is not installed or the analysis fails.
+    """
+    if not _BIRDNET_AVAILABLE:
+        logger.debug("birdnetlib not available — returning empty detections for %s", wav_path.name)
+        return []
+
+    try:
+        analyzer = Analyzer()
+        recording = Recording(
+            analyzer,
+            str(wav_path),
+            min_conf=0.0,   # we apply our own threshold later
+        )
+        recording.analyze()
+        detections = []
+        for det in (recording.detections or []):
+            detections.append({
+                "species": det.get("scientific_name", det.get("species", "Unknown")),
+                "common_name": det.get("common_name", "Unknown"),
+                "confidence": float(det.get("confidence", 0.0)),
+                "start_time": float(det.get("start_time", 0.0)),
+                "end_time": float(det.get("end_time", 3.0)),
+            })
+        return detections
+    except Exception as exc:
+        logger.error("BirdNET failed on %s: %s", wav_path.name, exc)
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Demo-mode fake detection generator
+# ---------------------------------------------------------------------------
+
+
+def generate_fake_detections(wav_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """
+    Return 1–4 randomly generated detections for demo / testing purposes.
+
+    Detections have a uniform confidence distribution between 0.50 and 1.0.
+    """
+    n = random.randint(1, 4)
+    filename = wav_path.name if wav_path else "demo_audio.wav"
+    detections = []
+    t = 0.0
+    for _ in range(n):
+        start = round(t, 2)
+        end = round(start + 3.0, 2)
+        t = end + random.uniform(0.5, 2.0)
+        detections.append({
+            "species": random.choice(_DEMO_SPECIES),
+            "common_name": "Demo Bird",
+            "confidence": round(random.uniform(0.50, 1.0), 4),
+            "start_time": start,
+            "end_time": end,
+            "source_file": filename,
+        })
+    return detections
+
+
+# ---------------------------------------------------------------------------
+# Detection → payload
+# ---------------------------------------------------------------------------
+
+
+def build_payload(
+    detection: Dict[str, Any],
+    wav_path: Optional[Path],
+    device_id: str,
+) -> Dict[str, Any]:
+    """Enrich a raw BirdNET detection dict with metadata before sending."""
+    return {
+        "device_id": device_id,
+        "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        "audio_file": wav_path.name if wav_path else "demo",
+        "species": detection.get("species", "Unknown"),
+        "common_name": detection.get("common_name", "Unknown"),
+        "confidence": detection.get("confidence", 0.0),
+        "start_time": detection.get("start_time", 0.0),
+        "end_time": detection.get("end_time", 0.0),
+    }
+
+
+# ---------------------------------------------------------------------------
+# HTTP send with LocalBuffer fallback
+# ---------------------------------------------------------------------------
+
+
+def send_detection(
+    payload: Dict[str, Any],
+    server_url: str,
+    buffer: LocalBuffer,
+) -> bool:
+    """
+    POST *payload* to *server_url*.
+
+    On any network / server error the payload is saved to *buffer* for
+    later retry via ``buffer.flush()``.
+
+    Returns
+    -------
+    bool
+        ``True`` if the server accepted the request (2xx), ``False``
+        if the payload was saved to the local buffer instead.
+    """
+    try:
+        resp = requests.post(
+            server_url,
+            json=payload,
+            timeout=REQUEST_TIMEOUT,
+            headers={"Content-Type": "application/json"},
+        )
+        resp.raise_for_status()
+        logger.info(
+            "✓ Sent  %s  (conf=%.2f)  →  HTTP %d",
+            payload.get("species"),
+            payload.get("confidence", 0),
+            resp.status_code,
+        )
+        return True
+    except requests.RequestException as exc:
+        logger.warning(
+            "✗ Send failed (%s) — buffering locally: %s",
+            payload.get("species"),
+            exc,
+        )
+        buffer.save(payload)
+        return False
+
+
+def flush_buffer(buffer: LocalBuffer, server_url: str) -> None:
+    """Flush all pending locally-buffered records to the server."""
+    pending = buffer.count("pending")
+    if pending == 0:
+        return
+    logger.info("Flushing %d buffered record(s) …", pending)
+    sent = buffer.flush(server_url)
+    logger.info("Flushed %d/%d buffered record(s).", sent, pending)
+
+
+# ---------------------------------------------------------------------------
+# Per-file processing pipeline
+# ---------------------------------------------------------------------------
+
+
+def process_wav_file(
+    wav_path: Path,
+    server_url: str,
+    buffer: LocalBuffer,
+    confidence_threshold: float,
+    device_id: str,
+    demo: bool,
+) -> dict:
+    """
+    Run the full pipeline (VAD → BirdNET / demo → filter → send) for one file.
+
+    Returns a summary dict with ``{"file", "vad_pass", "detections", "sent", "buffered"}``.
+    """
+    logger.info("Processing %s …", wav_path.name)
+    summary: Dict[str, Any] = {
+        "file": wav_path.name,
+        "vad_pass": None,
+        "detections": 0,
+        "sent": 0,
+        "buffered": 0,
+    }
+
+    # 1. VAD (skipped in demo mode — no real audio)
+    if not demo:
+        vad_pass = run_vad(wav_path)
+        summary["vad_pass"] = vad_pass
+        if not vad_pass:
+            logger.info("  VAD: no significant audio in %s — skipping.", wav_path.name)
+            return summary
+    else:
+        summary["vad_pass"] = True
+
+    # 2. BirdNET / fake detections
+    if demo:
+        raw_detections = generate_fake_detections(wav_path)
+        logger.info("  Demo: generated %d fake detection(s).", len(raw_detections))
+    else:
+        raw_detections = run_birdnet(wav_path)
+        logger.info("  BirdNET: found %d detection(s) before threshold.", len(raw_detections))
+
+    # 3. Confidence filter
+    filtered = [
+        d for d in raw_detections if d.get("confidence", 0.0) >= confidence_threshold
+    ]
+    logger.info(
+        "  After threshold (≥%.2f): %d detection(s) kept.",
+        confidence_threshold,
+        len(filtered),
+    )
+    summary["detections"] = len(filtered)
+
+    # 4. Send each detection
+    for det in filtered:
+        payload = build_payload(det, wav_path, device_id)
+        ok = send_detection(payload, server_url, buffer)
+        if ok:
+            summary["sent"] += 1
+        else:
+            summary["buffered"] += 1
+
+    # 5. Flush the local buffer after every file
+    flush_buffer(buffer, server_url)
+
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# Main loop
+# ---------------------------------------------------------------------------
+
+
+def run_simulator(args: argparse.Namespace) -> None:
+    """Main processing loop — runs once per invocation (or loops with --watch)."""
+
+    buffer = LocalBuffer()
+    server_url: str = args.server
+    confidence_threshold: float = args.confidence
+    device_id: str = args.device_id
+    demo: bool = args.demo
+    sleep_seconds: int = args.sleep
+
+    logger.info("=" * 60)
+    logger.info("Edge Simulator starting")
+    logger.info("  Server          : %s", server_url)
+    logger.info("  Confidence ≥    : %.2f", confidence_threshold)
+    logger.info("  Device ID       : %s", device_id)
+    logger.info("  Demo mode       : %s", demo)
+    logger.info("  Sleep           : %ds between loops", sleep_seconds)
+    logger.info("=" * 60)
+
+    while True:
+        loop_start = time.monotonic()
+
+        if demo:
+            # In demo mode produce a batch of fake files to simulate activity
+            demo_files = [Path(f"demo_{i:03d}.wav") for i in range(1, 4)]
+            wav_files = demo_files
+            logger.info("[DEMO] Simulating %d fake audio file(s).", len(wav_files))
+        else:
+            audio_dir = Path(args.audio_dir)
+            if not audio_dir.exists():
+                logger.error("Audio directory does not exist: %s", audio_dir)
+                wav_files = []
+            else:
+                wav_files = sorted(audio_dir.glob("*.wav"))
+                logger.info(
+                    "Found %d .wav file(s) in %s", len(wav_files), audio_dir
+                )
+
+        total_sent = 0
+        total_buffered = 0
+
+        for wav_path in wav_files:
+            try:
+                summary = process_wav_file(
+                    wav_path=wav_path,
+                    server_url=server_url,
+                    buffer=buffer,
+                    confidence_threshold=confidence_threshold,
+                    device_id=device_id,
+                    demo=demo,
+                )
+                total_sent += summary["sent"]
+                total_buffered += summary["buffered"]
+            except Exception as exc:
+                logger.error("Unhandled error for %s: %s", wav_path, exc, exc_info=True)
+
+        elapsed = time.monotonic() - loop_start
+        logger.info(
+            "Loop done in %.1fs — sent=%d buffered=%d  |  sleeping %ds …",
+            elapsed, total_sent, total_buffered, sleep_seconds,
+        )
+
+        if not args.watch:
+            break
+
+        time.sleep(sleep_seconds)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="simulator",
+        description=(
+            "Edge audio simulator: load WAV files → VAD → BirdNET → "
+            "filter by confidence → POST to server (LocalBuffer fallback)."
+        ),
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+
+    parser.add_argument(
+        "--audio-dir",
+        default=str(DEFAULT_AUDIO_DIR),
+        metavar="DIR",
+        help="Directory containing .wav files to process.",
+    )
+    parser.add_argument(
+        "--server",
+        default=DEFAULT_SERVER_URL,
+        metavar="URL",
+        help="HTTP endpoint to POST detections to.",
+    )
+    parser.add_argument(
+        "--confidence",
+        type=float,
+        default=DEFAULT_CONFIDENCE,
+        metavar="FLOAT",
+        help="Minimum BirdNET confidence score to keep a detection (0–1).",
+    )
+    parser.add_argument(
+        "--device-id",
+        default=os.environ.get("EDGE_DEVICE_ID", "edge-device-001"),
+        metavar="ID",
+        help="Unique identifier for this edge device (can also be set via EDGE_DEVICE_ID env var).",
+    )
+    parser.add_argument(
+        "--sleep",
+        type=int,
+        default=DEFAULT_SLEEP,
+        metavar="SECONDS",
+        help="Seconds to sleep between processing loops (only relevant with --watch).",
+    )
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        default=False,
+        help=(
+            "Keep running and re-process the audio directory every --sleep seconds. "
+            "Without this flag the simulator runs once and exits."
+        ),
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        default=False,
+        help=(
+            "Demo mode: generate fake detections without reading real WAV files. "
+            "Useful for testing the server / buffer integration."
+        ),
+    )
+    parser.add_argument(
+        "--vad-aggressiveness",
+        type=int,
+        default=2,
+        choices=[0, 1, 2, 3],
+        metavar="{0,1,2,3}",
+        help="webrtcvad aggressiveness level (0 = least aggressive, 3 = most).",
+    )
+    parser.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="Logging verbosity.",
+    )
+
+    return parser
+
+
+def main() -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args()
+
+    # Apply log level
+    logging.getLogger().setLevel(getattr(logging, args.log_level))
+
+    try:
+        run_simulator(args)
+    except KeyboardInterrupt:
+        logger.info("Simulator stopped by user.")
+
+
+if __name__ == "__main__":
+    main()
