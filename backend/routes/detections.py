@@ -1,9 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, validator
 from datetime import datetime
 from typing import Optional, List
+
+from ..database import get_db, Detection
+from ..logic.binary_parser import parse_binary_payload
+
 
 from ..database import get_db, Detection
 
@@ -88,6 +93,50 @@ def create_detections(detections: List[DetectionCreate], db: Session = Depends(g
         db.refresh(d)
 
     return created
+
+
+@router.post("/api/ingest/binary")
+async def ingest_binary(request: Request, db: Session = Depends(get_db)):
+    """
+    Accept a raw 22-byte LoRa-style binary payload.
+    - Decodes with logic.binary_parser.parse_binary_payload
+    - Checks for duplicate (device_id + timestamp + species)
+    """
+    body = await request.body()
+    try:
+        data = parse_binary_payload(body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    # Check for duplicate
+    existing = db.query(Detection).filter(
+        Detection.device_id == data["device_id"],
+        Detection.timestamp == data["timestamp"],
+        Detection.species == data["species"],
+    ).first()
+
+    if existing:
+        return {"status": "ok", "message": "duplicate ignored"}
+
+    new_detection = Detection(
+        device_id=data["device_id"],
+        species=data["species"],
+        confidence=data["confidence"],
+        timestamp=data["timestamp"],
+        latitude=data["latitude"],
+        longitude=data["longitude"],
+        battery_pct=data["battery_pct"],
+        temp_c=data["temp_c"],
+    )
+    db.add(new_detection)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return {"status": "ok", "message": "duplicate ignored"}
+    
+    return {"status": "ok", "message": "ingested"}
+
 
 
 @router.get("/api/detections", response_model=List[DetectionOut])

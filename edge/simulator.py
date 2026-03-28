@@ -34,6 +34,31 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+import struct
+
+# Global Power Tracking (mA)
+# Assuming a standard 2000mAh battery (2000 * 3600 mA-seconds capacity)
+BATTERY_CAPACITY_MAS = 2000.0 * 3600.0
+battery_mas = BATTERY_CAPACITY_MAS
+
+def consume_power(rate_ma: float, duration_sec: float):
+    global battery_mas
+    battery_mas -= rate_ma * duration_sec
+    return max(0, int((battery_mas / BATTERY_CAPACITY_MAS) * 100))
+
+# VAD capture window tracking
+capture_window_sec = 0.0
+silence_discard_sec = 0.0
+
+def _check_vad_log():
+    global capture_window_sec, silence_discard_sec
+    if capture_window_sec >= 600.0:
+        pct = (silence_discard_sec / capture_window_sec) * 100
+        logger.info("VAD silence_discard_pct for last 10-mins: %.1f%%", pct)
+        capture_window_sec = 0.0
+        silence_discard_sec = 0.0
+
+
 
 # ---------------------------------------------------------------------------
 # Optional heavy-weight imports (VAD / BirdNET) — fail gracefully
@@ -278,6 +303,42 @@ def build_payload(
         "end_time": detection.get("end_time", 0.0),
     }
 
+SPECIES_LOOKUP_REV = {
+    "Strix aluco": 0,
+    "Turdus migratorius": 1,
+    "Cyanocitta cristata": 2,
+    "Cardinalis cardinalis": 3,
+    "Zenaida macroura": 4,
+    "Melospiza melodia": 5,
+    "Poecile atricapillus": 6,
+    "Sitta carolinensis": 7,
+    "Spinus tristis": 8,
+    "Setophaga ruticilla": 9,
+    "Vireo olivaceus": 10,
+}
+
+def build_binary_payload(
+    detection: Dict[str, Any],
+    device_id: str,
+) -> bytes:
+    """Pack into 22-byte LoRa-style packets."""
+    import time
+    from datetime import datetime
+    
+    dev_id_bytes = device_id.encode('utf-8')[:4].ljust(4, b'\x00')
+    ts = int(time.time())
+    sp_name = detection.get("species", "Unknown")
+    species_idx = SPECIES_LOOKUP_REV.get(sp_name, 999) # fallback
+    conf = int(detection.get("confidence", 0.0) * 100)
+    lat = 0.0 # dummy GPS
+    lng = 0.0 # dummy GPS
+    bat = consume_power(0, 0) # current battery pct
+    temp = 25 # dummy temp
+    
+    # >4s I H B f f b b x
+    return struct.pack('>4s I H B f f B b x', dev_id_bytes, ts, species_idx, conf, lat, lng, bat, temp)
+
+
 
 # ---------------------------------------------------------------------------
 # HTTP send with LocalBuffer fallback
@@ -285,44 +346,36 @@ def build_payload(
 
 
 def send_detection(
-    payload: Dict[str, Any],
+    payload: Any,
     server_url: str,
     buffer: LocalBuffer,
+    is_binary: bool = False
 ) -> bool:
-    """
-    POST *payload* to *server_url*.
-
-    On any network / server error the payload is saved to *buffer* for
-    later retry via ``buffer.flush()``.
-
-    Returns
-    -------
-    bool
-        ``True`` if the server accepted the request (2xx), ``False``
-        if the payload was saved to the local buffer instead.
-    """
     try:
-        resp = requests.post(
-            server_url,
-            json=payload,
-            timeout=REQUEST_TIMEOUT,
-            headers={"Content-Type": "application/json"},
-        )
-        resp.raise_for_status()
-        logger.info(
-            "✓ Sent  %s  (conf=%.2f)  →  HTTP %d",
-            payload.get("species"),
-            payload.get("confidence", 0),
-            resp.status_code,
-        )
-        return True
+        if is_binary:
+            resp = requests.post(
+                server_url,
+                data=payload,
+                timeout=REQUEST_TIMEOUT,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+            resp.raise_for_status()
+            logger.info("✓ Sent BINARY payload → HTTP %d", resp.status_code)
+            return True
+        else:
+            resp = requests.post(
+                server_url,
+                json=[payload], # FastAPI expects a List
+                timeout=REQUEST_TIMEOUT,
+                headers={"Content-Type": "application/json"},
+            )
+
+            resp.raise_for_status()
+            logger.info("✓ Sent JSON %s → HTTP %d", payload.get("species"), resp.status_code)
+            return True
     except requests.RequestException as exc:
-        logger.warning(
-            "✗ Send failed (%s) — buffering locally: %s",
-            payload.get("species"),
-            exc,
-        )
-        buffer.save(payload)
+        logger.warning("✗ Send failed — buffering locally: %s", exc)
+        buffer.save(payload if not is_binary else {"binary": payload.hex()})
         return False
 
 
@@ -363,23 +416,44 @@ def process_wav_file(
         "buffered": 0,
     }
 
-    # 1. VAD (skipped in demo mode — no real audio)
+    # 1. VAD
+    global capture_window_sec, silence_discard_sec
+    duration_sec = 3.0 # Assume EXACT 3-second windows for demo/files
+    if wav_path.name.endswith('.wav'):
+        try:
+            with wave.open(str(wav_path), "rb") as wf:
+                duration_sec = wf.getnframes() / float(wf.getframerate())
+        except:
+            pass
+            
+    capture_window_sec += duration_sec
+    
     if not demo:
         vad_pass = run_vad(wav_path)
         summary["vad_pass"] = vad_pass
         if not vad_pass:
             logger.info("  VAD: no significant audio in %s — skipping.", wav_path.name)
+            silence_discard_sec += duration_sec
+            _check_vad_log()
             return summary
     else:
         summary["vad_pass"] = True
 
+    _check_vad_log()
+
     # 2. BirdNET / fake detections
+    t0 = time.monotonic()
     if demo:
         raw_detections = generate_fake_detections(wav_path)
+        # EXACT 3-second windows enforced mathematically
+        for d in raw_detections:
+            d["end_time"] = d["start_time"] + 3.0
         logger.info("  Demo: generated %d fake detection(s).", len(raw_detections))
     else:
         raw_detections = run_birdnet(wav_path)
         logger.info("  BirdNET: found %d detection(s) before threshold.", len(raw_detections))
+    t1 = time.monotonic()
+    consume_power(150.0, t1 - t0) # Subtract 150mA/sec during BirdNET inference
 
     # 3. Confidence filter
     filtered = [
@@ -393,13 +467,21 @@ def process_wav_file(
     summary["detections"] = len(filtered)
 
     # 4. Send each detection
+    low_bandwidth = os.environ.get("LOW_BANDWIDTH", "0") == "1"
     for det in filtered:
-        payload = build_payload(det, wav_path, device_id)
-        ok = send_detection(payload, server_url, buffer)
+        if low_bandwidth:
+            payload = build_binary_payload(det, device_id)
+            binary_url = server_url.replace("/api/detections", "/api/ingest/binary")
+            ok = send_detection(payload, binary_url, buffer, is_binary=True)
+        else:
+            payload = build_payload(det, wav_path, device_id)
+            ok = send_detection(payload, server_url, buffer)
+            
         if ok:
             summary["sent"] += 1
         else:
             summary["buffered"] += 1
+
 
     # 5. Flush the local buffer after every file
     flush_buffer(buffer, server_url)
@@ -478,6 +560,8 @@ def run_simulator(args: argparse.Namespace) -> None:
             break
 
         time.sleep(sleep_seconds)
+        consume_power(0.01, sleep_seconds) # Subtract 0.01mA/sec during idle
+
 
 
 # ---------------------------------------------------------------------------
@@ -546,6 +630,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--low-bandwidth",
+        action="store_true",
+        default=False,
+        help=("Enable Low-Bandwidth Mode (22-byte packing)"),
+    )
+
+    parser.add_argument(
         "--vad-aggressiveness",
         type=int,
         default=2,
@@ -571,6 +662,9 @@ def main() -> None:
     logging.getLogger().setLevel(getattr(logging, args.log_level))
 
     try:
+        import os
+        if args.low_bandwidth:
+            os.environ["LOW_BANDWIDTH"] = "1"
         run_simulator(args)
     except KeyboardInterrupt:
         logger.info("Simulator stopped by user.")
