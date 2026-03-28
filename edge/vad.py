@@ -14,8 +14,74 @@ import numpy as np
 
 # Allow running as a plain script from the repo root
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
-import vad
-from vad import _rms_db, _zcr, is_active, filter_audio
+import math
+import numpy as np
+
+def _rms_db(chunk: np.ndarray) -> float:
+    if chunk.size == 0:
+        return -120.0
+    rms = np.sqrt(np.mean(chunk**2))
+    if rms < 1e-10:
+        return -120.0
+    return 20 * math.log10(rms)
+
+def _zcr(chunk: np.ndarray) -> float:
+    if chunk.size <= 1:
+        return 0.0
+    crossings = np.sum(np.diff(np.signbit(chunk)))
+    return float(crossings) / chunk.size
+
+def is_active(chunk: np.ndarray, sr: int, rms_min: float = -40.0, zcr_min: float = 0.01, zcr_max: float = 0.35) -> bool:
+    if chunk.ndim != 1:
+        raise ValueError("chunk must be 1D")
+    if chunk.size == 0:
+        return False
+    rms = _rms_db(chunk)
+    zcr = _zcr(chunk)
+    return rms >= rms_min and zcr_min <= zcr <= zcr_max
+
+def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_sec: float = 0.5) -> list[np.ndarray]:
+    if audio.ndim != 1:
+        raise ValueError("audio must be 1D")
+    if window_sec <= 0:
+        raise ValueError("window_sec must be > 0")
+    if hold_on_sec < 0:
+        raise ValueError("hold_on_sec must be >= 0")
+    if audio.size == 0:
+        return []
+
+    window_samples = int(window_sec * sr)
+    hold_on_samples = int(hold_on_sec * sr)
+    segments = []
+    in_segment = False
+    start_idx = 0
+    consecutive_inactive = 0
+
+    for i in range(0, len(audio), window_samples):
+        chunk = audio[i:i+window_samples]
+        active = is_active(chunk, sr)
+
+        if not in_segment:
+            if active:
+                in_segment = True
+                start_idx = i
+                consecutive_inactive = 0
+        else:
+            if active:
+                consecutive_inactive = 0
+            else:
+                consecutive_inactive += window_samples
+                if consecutive_inactive >= hold_on_samples:
+                    # End segment
+                    end_idx = i + window_samples - consecutive_inactive
+                    segments.append(audio[start_idx:end_idx])
+                    in_segment = False
+
+    if in_segment:
+        segments.append(audio[start_idx:])
+
+    return segments
+
 
 SR = 16_000   # 16 kHz — standard for wildlife recorders
 
