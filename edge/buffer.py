@@ -165,16 +165,10 @@ class LocalBuffer:
         sent_ids: List[int] = []
 
         for batch in self._batches(pending):
-            body = {
-                "records": [
-                    {
-                        "id": r["id"],
-                        "timestamp": r["timestamp"],
-                        "payload": json.loads(r["payload"]),
-                    }
-                    for r in batch
-                ]
-            }
+            body = [json.loads(r["payload"]) for r in batch if "binary" not in json.loads(r["payload"])]
+            if not body:
+                continue
+            
             try:
                 resp = requests.post(
                     server_url,

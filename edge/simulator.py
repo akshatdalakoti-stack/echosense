@@ -365,10 +365,11 @@ def send_detection(
         else:
             resp = requests.post(
                 server_url,
-                json=payload,
+                json=[payload], # FastAPI expects a List
                 timeout=REQUEST_TIMEOUT,
                 headers={"Content-Type": "application/json"},
             )
+
             resp.raise_for_status()
             logger.info("✓ Sent JSON %s → HTTP %d", payload.get("species"), resp.status_code)
             return True
@@ -470,7 +471,8 @@ def process_wav_file(
     for det in filtered:
         if low_bandwidth:
             payload = build_binary_payload(det, device_id)
-            ok = send_detection(payload, server_url + "/binary", buffer, is_binary=True)
+            binary_url = server_url.replace("/api/detections", "/api/ingest/binary")
+            ok = send_detection(payload, binary_url, buffer, is_binary=True)
         else:
             payload = build_payload(det, wav_path, device_id)
             ok = send_detection(payload, server_url, buffer)
