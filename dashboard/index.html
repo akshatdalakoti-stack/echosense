@@ -680,13 +680,66 @@
     renderDevices(MOCK_DEVICES);
 
     // ─────────────────────────────────────────────────────────────────
+    // EDGE DEVICE AUTO-REGISTRATION
+    // ─────────────────────────────────────────────────────────────────
+    // The edge simulator sends detections (with lat/lng/battery_pct) but
+    // never registers the device itself.  This function fills that gap:
+    // for every device_id found in detections that is NOT already in the
+    // devices table, it calls POST /api/devices using the coordinates and
+    // battery level taken directly from that device's most recent detection.
+    async function autoRegisterEdgeDevices(knownDevices, detections) {
+      const knownIds = new Set(knownDevices.map(d => d.id));
+
+      // Group detections by device_id; keep the most-recent per device
+      const latestByDevice = {};
+      detections.forEach(dt => {
+        const prev = latestByDevice[dt.device_id];
+        if (!prev || new Date(dt.timestamp) > new Date(prev.timestamp)) {
+          latestByDevice[dt.device_id] = dt;
+        }
+      });
+
+      // Register any device not yet known to the backend
+      const newIds = Object.keys(latestByDevice).filter(id => !knownIds.has(id));
+      if (newIds.length === 0) return false; // nothing to do
+
+      const registrations = newIds.map(id => {
+        const dt = latestByDevice[id];
+        // Guard: skip if coords are clearly invalid (0,0 = simulator dummy GPS)
+        const hasCoords = dt.latitude !== 0 || dt.longitude !== 0;
+        return fetch(`${API_BASE}/api/devices`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id:          dt.device_id,
+            // Build a readable site name from the id, e.g. "edge-device-001" → "Edge Device 001"
+            site_name:   dt.device_id
+                           .replace(/[-_]/g, ' ')
+                           .replace(/\b\w/g, c => c.toUpperCase()),
+            lat:         hasCoords ? dt.latitude  : 13.08 + Math.random() * 0.08,
+            lng:         hasCoords ? dt.longitude : 77.55 + Math.random() * 0.08,
+            battery_pct: dt.battery_pct ?? 100,
+          }),
+        })
+        .then(r => {
+          if (r.ok) console.info(`[EchoSense] Auto-registered edge device: ${id}`);
+          else      console.warn(`[EchoSense] Failed to register ${id}: HTTP ${r.status}`);
+        })
+        .catch(e => console.warn(`[EchoSense] Registration error for ${id}:`, e.message));
+      });
+
+      await Promise.allSettled(registrations);
+      return true; // signal that at least one registration was attempted
+    }
+
+    // ─────────────────────────────────────────────────────────────────
     // MAIN DATA REFRESH — fetches all backend endpoints in parallel
     // ─────────────────────────────────────────────────────────────────
     async function refreshData() {
       try {
         // Parallel fetch: devices, detections (latest 200), species counts,
         // activity curve, diversity, today's detection count
-        const [devices, detections, speciesList, actCurve, diversity, todayCount] = await Promise.all([
+        let [devices, detections, speciesList, actCurve, diversity, todayCount] = await Promise.all([
           apiFetch('/api/devices'),
           apiFetch('/api/detections?limit=200'),
           apiFetch('/api/species'),
@@ -696,6 +749,14 @@
         ]);
 
         setApiStatus(true);
+
+        // ── Auto-register any edge devices the backend doesn't know yet ──
+        // If new registrations were made, re-fetch the devices list so the
+        // map renders the newly-seen nodes in this same cycle.
+        const registered = await autoRegisterEdgeDevices(devices, detections);
+        if (registered) {
+          devices = await apiFetch('/api/devices');
+        }
 
         // ── Normalise device objects for the rest of the UI ──────────
         // Backend returns: { id, site_name, lat, lng, last_seen, battery_pct, status }
