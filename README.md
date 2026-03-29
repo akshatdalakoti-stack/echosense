@@ -43,9 +43,6 @@ We utilize a custom bit-packed binary format to transmit rich detection data in 
 - **Local SQLite Buffering**: If connectivity fails, nodes buffer detections locally and "flush" them chronologically upon reconnection.
 
 ---
-## AutoSetup
-just run ./run_demo
-done!
 
 ## Manual PC Setup ("Legit Mode")
 
@@ -77,5 +74,8 @@ The next phase of EchoSense shifts from PC-based simulation to **Production Fiel
 - `edge/`: BirdNET inference, VAD, and 22-byte packing logic.
 - `dashboard/`: Leaflet heatmaps & Chart.js biodiversity analytics.
 - `docs/`: Dedicated folder for technical specifications and project media.
+
+> [!IMPORTANT]
+> Dont forget to check out docs/images !!!
 
 *by Team Dugtrio + 1*
