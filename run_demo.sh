@@ -30,9 +30,11 @@ else
     exit 1
 fi
 
-echo "[2/2] Starting Edge Simulator (Demo Mode)..."
+echo "[2/2] Starting Edge Simulator (Real Audio & BirdNET Analysis)..."
+echo "      (Add --device-id, --lat, --lng to simulator.py to simulate multiple nodes)"
 cd edge
-python3 simulator.py --demo --low-bandwidth --watch > edge_demo.log 2>&1 &
+mkdir -p recordings
+python3 simulator.py --low-bandwidth --watch "$@" > edge_app.log 2>&1 &
 SIM_PID=$!
 echo "      Simulator running (generating fake acoustic detections)"
 
