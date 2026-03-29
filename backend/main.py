@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from .database import engine, Base
 from .routes import detections, devices, analytics
+import os
 
 app = FastAPI(title="EchoSense API")
 
@@ -22,6 +24,11 @@ def startup_event():
 app.include_router(detections.router)
 app.include_router(devices.router)
 app.include_router(analytics.router)
+
+# Serve the dashboard static files
+dashboard_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
+if os.path.exists(dashboard_path):
+    app.mount("/dashboard", StaticFiles(directory=dashboard_path), name="dashboard")
 
 @app.get("/")
 def read_root():
