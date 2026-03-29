@@ -301,6 +301,8 @@ def build_payload(
         "confidence": detection.get("confidence", 0.0),
         "start_time": detection.get("start_time", 0.0),
         "end_time": detection.get("end_time", 0.0),
+        "latitude": float(os.environ.get("EDGE_LAT", 0.0)),
+        "longitude": float(os.environ.get("EDGE_LNG", 0.0)),
     }
 
 SPECIES_LOOKUP_REV = {
@@ -330,12 +332,12 @@ def build_binary_payload(
     sp_name = detection.get("species", "Unknown")
     species_idx = SPECIES_LOOKUP_REV.get(sp_name, 999) # fallback
     conf = int(detection.get("confidence", 0.0) * 100)
-    lat = 0.0 # dummy GPS
-    lng = 0.0 # dummy GPS
+    lat = float(os.environ.get("EDGE_LAT", 0.0))
+    lng = float(os.environ.get("EDGE_LNG", 0.0))
     bat = consume_power(0, 0) # current battery pct
     temp = 25 # dummy temp
     
-    # >4s I H B f f b b x
+    # Pack into binary format
     return struct.pack('>4s I H B f f B b x', dev_id_bytes, ts, species_idx, conf, lat, lng, bat, temp)
 
 
@@ -612,6 +614,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Seconds to sleep between processing loops (only relevant with --watch).",
     )
     parser.add_argument(
+        "--lat",
+        type=float,
+        default=float(os.environ.get("EDGE_LAT", 0.0)),
+        help="Lattitude coordinate of this device.",
+    )
+    parser.add_argument(
+        "--lng",
+        type=float,
+        default=float(os.environ.get("EDGE_LNG", 0.0)),
+        help="Longitude coordinate of this device.",
+    )
+    parser.add_argument(
         "--watch",
         action="store_true",
         default=False,
@@ -665,6 +679,11 @@ def main() -> None:
         import os
         if args.low_bandwidth:
             os.environ["LOW_BANDWIDTH"] = "1"
+        
+        # Inject coordinates into env for payload builders
+        os.environ["EDGE_LAT"] = str(args.lat)
+        os.environ["EDGE_LNG"] = str(args.lng)
+        
         run_simulator(args)
     except KeyboardInterrupt:
         logger.info("Simulator stopped by user.")

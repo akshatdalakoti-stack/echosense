@@ -7,4 +7,5 @@ env/
 venv/
 *.db
 *.csv
+*.log
 .DS_Store

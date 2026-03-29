@@ -4,10 +4,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ECHOSENSE | Acoustic Intelligence Dashboard</title>
+  <title>EchoSense Dashboard</title>
+  <meta name="description" content="EchoSense real-time biodiversity monitoring dashboard.">
 
   <!-- Dependencies -->
-  <link href="https://fonts.googleapis.com/css2?family=Inconsolata:wght@300;400;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
@@ -15,731 +18,588 @@
 
   <style>
     :root {
-      --bg-deep: #0a0e0b;
-      --bg-panel: #141a15;
-      --border: #2a382b;
-      --accent: #3dff6e;
-      --accent-stale: #f0a500;
-      --accent-off: #ff4d4d;
-      --text: #c8dbc9;
-      --text-dim: #4a6b4c;
+      /* Soft Light Theme Palette */
+      --bg-color: #f7f9fa;
+      --card-bg: #ffffff;
+      --text-main: #2d3748;
+      --text-muted: #718096;
+      --accent-primary: #4a8b71; /* Soft Sage Green */
+      --accent-light: #e6efe9;
+      --border-soft: #e2e8f0;
+      
+      /* Status Colors (Muted) */
+      --status-online: #48bb78;
+      --status-stale: #ecc94b;
+      --status-offline: #e53e3e;
+      
+      /* Elevations */
+      --shadow-sm: 0 4px 6px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 10px 25px rgba(0, 0, 0, 0.08);
+      --shadow-lg: 0 20px 40px rgba(0, 0, 0, 0.12);
+      
+      /* Curves */
+      --radius-full: 9999px;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    body,
-    html {
-      margin: 0;
-      padding: 0;
-      height: 100vh;
-      width: 100vw;
-      background-color: var(--bg-deep);
-      color: var(--text);
-      font-family: 'Inconsolata', monospace;
+    body, html {
+      height: 100vh; width: 100vw;
+      background: var(--bg-color);
+      color: var(--text-main);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
       overflow: hidden;
     }
 
-    /* Layout Grid */
-    .app-grid {
-      display: grid;
-      grid-template-columns: 300px 1fr 320px;
-      grid-template-rows: 48px 1fr 240px;
-      height: 100vh;
-    }
-
-    /* Top Bar */
-    header {
-      grid-column: 1 / 4;
-      background: var(--bg-panel);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      padding: 0 20px;
-      justify-content: space-between;
-      z-index: 1000;
-    }
-
-    .logo {
-      font-weight: 700;
-      letter-spacing: 2px;
-      color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .pulse {
-      width: 8px;
-      height: 8px;
-      background: var(--accent);
-      border-radius: 50%;
-      box-shadow: 0 0 8px var(--accent);
-      animation: pulse 2s infinite;
-    }
-
-    @keyframes pulse {
-      0% {
-        opacity: 1;
-      }
-
-      50% {
-        opacity: 0.3;
-      }
-
-      100% {
-        opacity: 1;
-      }
-    }
-
-    /* Left Sidebar: Species Timeline */
-    .sidebar-left {
-      grid-row: 2 / 4;
-      border-right: 1px solid var(--border);
-      background: var(--bg-panel);
-      display: flex;
-      flex-direction: column;
-    }
-
-    /* Center Content: Map */
-    .map-view {
-      grid-row: 2;
-      position: relative;
-      background: #000;
-    }
-
-    #map {
-      height: 100%;
-      width: 100%;
-    }
-
-    .leaflet-layer {
-      filter: brightness(0.4) saturate(0.5) hue-rotate(100deg) invert(1);
-    }
-
-    /* Bottom Strip: Analytics */
-    .analytics-strip {
-      grid-row: 3;
-      grid-column: 2;
-      border-top: 1px solid var(--border);
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      background: var(--bg-panel);
-    }
-
-    /* Right Sidebar: Health & Alerts */
-    .sidebar-right {
-      grid-row: 2 / 4;
-      border-left: 1px solid var(--border);
-      background: var(--bg-panel);
-      display: flex;
-      flex-direction: column;
-    }
-
-    /* UI Panels */
-    .panel {
-      display: flex;
-      flex-direction: column;
-      border-bottom: 1px solid var(--border);
-      flex: 1;
-      overflow: hidden;
-    }
-
-    .panel-h {
-      padding: 8px 15px;
-      background: rgba(255, 255, 255, 0.02);
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--text-dim);
-      text-transform: uppercase;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-    }
-
-    /* Species Timeline Styles */
-    .scroll-v {
-      overflow-y: auto;
-      flex: 1;
-    }
-
-    .spp-card {
-      padding: 12px 15px;
-      border-bottom: 1px solid #1c241d;
-      cursor: pointer;
-      transition: 0.2s;
-      display: flex;
-      gap: 12px;
-    }
-
-    .spp-card:hover {
-      background: rgba(61, 255, 110, 0.05);
-    }
-
-    .spp-thumb {
-      width: 32px;
-      height: 32px;
-      background: #222;
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-    }
-
-    .spp-info {
-      flex: 1;
-    }
-
-    .spp-name {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .spp-sci {
-      font-size: 10px;
-      font-style: italic;
-      color: var(--text-dim);
-    }
-
-    .spp-meta {
-      font-size: 10px;
-      margin-top: 4px;
-      color: var(--text-dim);
-    }
-
-    /* Metric Grid */
-    .metric-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .metric-cell {
-      padding: 15px;
-      border-right: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .m-val {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .m-lab {
-      font-size: 9px;
-      text-transform: uppercase;
-      color: var(--text-dim);
-    }
-
-    /* Detail Overlay */
-    .overlay {
-      position: fixed;
-      top: 48px;
-      right: 0;
-      width: 450px;
-      height: calc(100vh - 48px);
-      background: var(--bg-panel);
-      border-left: 1px solid var(--border);
-      z-index: 2000;
-      transform: translateX(100%);
-      transition: 0.4s;
-      padding: 20px;
-      overflow-y: auto;
-    }
-
-    .overlay.active {
-      transform: translateX(0);
-    }
-
-    .close-btn {
+    /* ── Fullscreen Map ── */
+    #map-container {
       position: absolute;
-      top: 15px;
-      right: 15px;
-      cursor: pointer;
-      font-size: 20px;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 1;
+    }
+    #map { height: 100%; width: 100%; }
+    
+    /* Slightly desaturate map to keep focus on UI */
+    .leaflet-layer { filter: saturate(0.8) contrast(1.05) brightness(1.02); }
+
+    /* ── Floating UI Layer ── */
+    #ui-layer {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 100;
+      pointer-events: none; /* Let clicks pass through empty space */
+      display: grid;
+      grid-template-rows: auto 1fr;
+      padding: 24px;
+      gap: 24px;
     }
 
-    /* Map Popups */
-    .leaflet-popup-content-wrapper {
-      background: var(--bg-panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 4px;
+    /* Anything interactive needs pointer-events re-enabled */
+    .interactive { pointer-events: auto; }
+
+    /* ── Top Bar (HUD) ── */
+    .top-bar {
+      background: var(--card-bg);
+      border-radius: var(--radius-full);
+      box-shadow: var(--shadow-md);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
     }
 
-    .leaflet-popup-tip {
-      background: var(--bg-panel);
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+      font-weight: 700; font-size: 1.1rem; color: var(--accent-primary);
+      letter-spacing: -0.02em;
     }
+    
+    .logo-icon {
+      width: 32px; height: 32px;
+      background: var(--accent-light);
+      border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* Top Bar Metrics */
+    .top-metrics {
+      display: flex; gap: 32px; align-items: center;
+    }
+    .t-metric { display: flex; flex-direction: column; align-items: center; }
+    .t-val { font-weight: 600; font-size: 1.2rem; color: var(--text-main); }
+    .t-lab { font-size: 0.7rem; font-weight: 500; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 2px; }
 
     .status-badge {
-      padding: 2px 6px;
-      border-radius: 10px;
-      font-size: 9px;
-      font-weight: 700;
+      padding: 6px 14px; border-radius: var(--radius-full);
+      font-size: 0.75rem; font-weight: 600;
+      display: flex; align-items: center; gap: 6px;
+      background: var(--accent-light); color: var(--accent-primary);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    /* ── Floating Side Panel (Right) ── */
+    .side-panel {
+      justify-self: end;
+      width: 400px;
+      background: var(--card-bg);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      display: flex; flex-direction: column; overflow: hidden;
+      max-height: 100%;
     }
 
-    .status-online {
-      background: rgba(61, 255, 110, 0.2);
-      color: var(--accent);
+    .panel-section {
+      padding: 24px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex; flex-direction: column;
+    }
+    .panel-section:last-child { border-bottom: none; flex: 1; overflow: hidden; }
+
+    .section-title {
+      font-size: 0.85rem; font-weight: 600; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      margin-bottom: 16px;
+      display: flex; justify-content: space-between; align-items: center;
     }
 
-    ::-webkit-scrollbar {
-      width: 4px;
+    /* ── Activity Chart ── */
+    .chart-box { height: 140px; width: 100%; }
+
+    /* ── Lists ── */
+    .scroll-area {
+      overflow-y: auto; flex: 1;
+      padding-right: 8px;
+    }
+    .scroll-area::-webkit-scrollbar { width: 4px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: var(--border-soft); border-radius: 4px; }
+
+    .list-item {
+      display: flex; align-items: center; gap: 16px;
+      padding: 12px; border-radius: var(--radius-md);
+      cursor: pointer; transition: background 0.2s;
+    }
+    .list-item:hover { background: var(--bg-color); }
+
+    .item-icon {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--accent-light); color: var(--accent-primary);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 0.9rem; flex-shrink: 0;
+    }
+    .item-content { flex: 1; min-width: 0; }
+    .item-title { font-weight: 600; font-size: 0.95rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+    
+    .item-right { text-align: right; }
+    .item-val { font-weight: 600; font-size: 1rem; color: var(--accent-primary); }
+    
+    .node-indicator { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 4px white; }
+
+    /* ── Detail Overlay (Left Float) ── */
+    .detail-card {
+      position: absolute; top: 110px; left: 24px; bottom: 24px;
+      width: 380px;
+      background: var(--card-bg); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      transform: translateX(-120%); opacity: 0;
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex; flex-direction: column; overflow-y: auto;
+      padding: 32px;
+      z-index: 200;
+    }
+    .detail-card.active { transform: translateX(0); opacity: 1; }
+    .detail-card::-webkit-scrollbar { width: 4px; }
+    .detail-card::-webkit-scrollbar-thumb { background: var(--border-soft); }
+
+    .close-tag {
+      position: absolute; top: 24px; right: 24px;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: var(--bg-color); display: flex; align-items: center; justify-content: center;
+      cursor: pointer; color: var(--text-muted); transition: background 0.2s;
+    }
+    .close-tag:hover { background: var(--border-soft); color: var(--text-main); }
+
+    .d-header { margin-bottom: 24px; }
+    .d-title { font-size: 1.8rem; font-weight: 700; color: var(--text-main); line-height: 1.2; margin-bottom: 8px; }
+    .d-subtitle { font-size: 0.9rem; color: var(--text-muted); }
+
+    .d-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px;
+    }
+    .d-stat {
+      background: var(--bg-color); padding: 16px; border-radius: var(--radius-md);
+    }
+    
+    .heatmap-grid {
+      display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 32px; margin: 8px 0;
+    }
+    .heatmap-cell {
+      border-radius: 4px; background: var(--border-soft);
+    }
+    .heatmap-labels {
+      display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--text-muted); font-weight: 500;
     }
 
-    ::-webkit-scrollbar-thumb {
-      background: var(--border);
-    }
   </style>
 </head>
 
 <body>
 
-  <header>
-    <div class="logo">
-      <div class="pulse"></div> ECHOSENSE // BIODIVERSITY MONITOR
-    </div>
-    <div style="display: flex; gap: 20px; font-size: 11px;">
-      <div id="clock">00:00:00</div>
-      <div style="color: var(--text-dim)">SITE: WESTERN GHATS // BLOCK-A</div>
-    </div>
-  </header>
-
-  <div class="app-grid">
-    <!-- LEFT: SPECIES TIMELINE -->
-    <aside class="sidebar-left">
-      <div class="panel">
-        <div class="panel-header panel-h">Species Timeline <span>Live</span></div>
-        <div class="scroll-v" id="species-timeline">
-          <!-- Dynamic Rows -->
-        </div>
-      </div>
-    </aside>
-
-    <!-- CENTER: MAP -->
-    <main class="map-view">
-      <div id="map"></div>
-      <div
-        style="position: absolute; bottom: 10px; left: 10px; z-index: 1000; background: rgba(0,0,0,0.7); padding: 5px 10px; font-size: 10px; border: 1px solid var(--border);">
-        MAP OVERLAY: DETECTION DENSITY (HEATMAP)
-      </div>
-    </main>
-
-    <!-- BOTTOM: ANALYTICS -->
-    <div class="analytics-strip">
-      <div class="panel" style="border-right: 1px solid var(--border); border-bottom: none;">
-        <div class="panel-h">Daily Activity Curve (Diel Pattern)</div>
-        <div style="flex: 1; padding: 10px;"><canvas id="activityChart"></canvas></div>
-      </div>
-      <div class="panel" style="border-bottom: none;">
-        <div class="panel-h">Species Accumulation (Cumulative)</div>
-        <div style="flex: 1; padding: 10px;"><canvas id="accumulationChart"></canvas></div>
-      </div>
-    </div>
-
-    <!-- RIGHT: ECO HEALTH & ALERTS -->
-    <aside class="sidebar-right">
-      <div class="panel" style="flex: 0;">
-        <div class="panel-h">Ecosystem Health</div>
-        <div class="metric-grid">
-          <div class="metric-cell">
-            <div class="m-lab">Shannon Index</div>
-            <div class="m-val">2.84</div>
-          </div>
-          <div class="metric-cell">
-            <div class="m-lab">Richness</div>
-            <div class="m-val">47</div>
-          </div>
-          <div class="metric-cell">
-            <div class="m-lab">Simpson D</div>
-            <div class="m-val">0.91</div>
-          </div>
-          <div class="metric-cell">
-            <div class="m-lab">Detections</div>
-            <div class="m-val">836</div>
-          </div>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-h">Active Field Nodes</div>
-        <div class="scroll-v" id="device-list">
-          <!-- Dynamic Devices -->
-        </div>
-      </div>
-    </aside>
+  <!-- Fullscreen Map Background -->
+  <div id="map-container">
+    <div id="map"></div>
   </div>
 
-  <!-- DETAIL OVERLAY -->
-  <div id="detail-overlay" class="overlay">
-    <div class="close-btn" onclick="closeOverlay()">✕</div>
-    <div id="overlay-content"></div>
+  <!-- Floating UI Layer -->
+  <div id="ui-layer">
+    
+    <!-- Top Bar -->
+    <header class="top-bar interactive">
+      <div class="brand">
+        <div class="logo-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        </div>
+        EchoSense
+      </div>
+
+      <div class="top-metrics">
+        <div class="t-metric"><span class="t-val" id="stat-shannon">—</span><span class="t-lab">Ecosystem Health (H')</span></div>
+        <div class="t-metric"><span class="t-val" id="stat-richness">—</span><span class="t-lab">Unique Species</span></div>
+        <div class="t-metric"><span class="t-val" id="stat-detections">—</span><span class="t-lab">Total Detections</span></div>
+        <div class="t-metric"><span class="t-val" id="stat-nodes">—</span><span class="t-lab">Active Nodes</span></div>
+      </div>
+
+      <div class="status-badge" id="api-status">
+        <div class="status-dot"></div>
+        <span>Connecting</span>
+      </div>
+    </header>
+
+    <!-- Side Panel (Detections & Summary) -->
+    <aside class="side-panel interactive">
+      
+      <!-- Chart Section -->
+      <div class="panel-section">
+        <div class="section-title">24h Activity Curve</div>
+        <div class="chart-box">
+          <canvas id="activityChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Nodes Section -->
+      <div class="panel-section" style="padding-bottom: 12px;">
+        <div class="section-title">Active Field Nodes</div>
+        <div id="device-list" style="display: flex; flex-direction: column; gap: 8px;">
+          <!-- Node items -->
+        </div>
+      </div>
+
+      <!-- Log Section -->
+      <div class="panel-section">
+        <div class="section-title">Recent Detections</div>
+        <div class="scroll-area" id="species-timeline">
+          <!-- Detection items -->
+        </div>
+      </div>
+
+    </aside>
+
+  </div>
+
+  <!-- Detail Float Card -->
+  <div class="detail-card interactive" id="detail-card">
+    <div class="close-tag" onclick="closeOverlay()">✕</div>
+    <div id="detail-content"></div>
   </div>
 
   <script>
-    // ─────────────────────────────────────────────────────────────────
-    // CONFIGURATION
-    // ─────────────────────────────────────────────────────────────────
-    const API_BASE = 'http://127.0.0.1:8000'; // FastAPI backend URL
-    const POLL_INTERVAL_MS = 30000;           // refresh every 30 s
+    // ─── Config ───────────────────────────────────────────────────────
+    const API_BASE = 'http://127.0.0.1:8000';
+    const POLL_MS  = 30000;
 
-    // ─────────────────────────────────────────────────────────────────
-    // FALLBACK MOCK DATA  (used when backend is unreachable)
-    // ─────────────────────────────────────────────────────────────────
+    async function apiFetch(path) {
+      const resp = await fetch(API_BASE + path);
+      if (!resp.ok) throw new Error(`API Error: ${resp.status}`);
+      return resp.json();
+    }
+
+    // ─── Mock Data ────────────────────────────────────────────────────
     const MOCK_DEVICES = [
-      { id: 'ECHO-01', name: 'Valley Floor Node', pos: [13.08, 77.59], status: 'online',  battery: 88, temp: 24, lastSeen: '2m ago',  count: 412 },
-      { id: 'ECHO-02', name: 'Ridge Crest Node',  pos: [13.12, 77.62], status: 'stale',   battery: 42, temp: 19, lastSeen: '4h ago',  count: 188 },
-      { id: 'ECHO-03', name: 'Wetland Buffer',    pos: [13.05, 77.52], status: 'offline', battery: 0,  temp: 21, lastSeen: '2d ago',  count: 236 }
+      { id: 'ECHO-01', site_name: 'Valley Station', lat: 13.08,  lng: 77.59,  status: 'online',  battery_pct: 92, temp_c: 24, last_seen: new Date().toISOString(), count: 412 },
+      { id: 'ECHO-02', site_name: 'Ridge Sensor',  lat: 13.12,  lng: 77.62,  status: 'online',  battery_pct: 78, temp_c: 22, last_seen: new Date().toISOString(), count: 188 },
+      { id: 'ECHO-03', site_name: 'Wetland Node',   lat: 13.05,  lng: 77.52,  status: 'stale',   battery_pct: 15, temp_c: 21, last_seen: new Date(Date.now()-12*3600000).toISOString(), count: 236 }
     ];
 
     const MOCK_SPECIES = [
-      { name: 'Bengal Tiger',       sci: 'Panthera tigris',      thumb: '🐅', count: 14, last: 'Today 04:22',     site: 'Valley Floor'  },
-      { name: 'Hornbill',           sci: 'Buceros bicornis',     thumb: '🐦', count: 86, last: 'Today 09:15',     site: 'Ridge Crest'   },
-      { name: 'Lion-tailed Macaque',sci: 'Macaca silenus',       thumb: '🐒', count: 32, last: 'Yesterday 18:40', site: 'Valley Floor'  },
-      { name: 'Indian Pangolin',    sci: 'Manis crassicaudata',  thumb: '🦦', count:  3, last: '3d ago',           site: 'Wetland Buffer'}
+      { name: 'Common Kingfisher', count: 45, last: '10 mins ago', site: 'Wetland Node' },
+      { name: 'Malabar Pied Hornbill', count: 12, last: '2 hours ago', site: 'Valley Station' },
+      { name: 'Indian Peafowl', count: 86, last: '1 hour ago', site: 'Ridge Sensor' },
+      { name: 'Lion-Tailed Macaque', count: 4, last: '1 day ago', site: 'Valley Station' }
     ];
 
-    // ─────────────────────────────────────────────────────────────────
-    // BACKEND STATUS INDICATOR  (injected into header)
-    // ─────────────────────────────────────────────────────────────────
-    const statusEl = document.createElement('div');
-    statusEl.id = 'api-status';
-    statusEl.style.cssText = 'font-size:10px; padding:2px 8px; border-radius:10px; margin-left:10px; border:1px solid #2a382b; color:#4a6b4c;';
-    statusEl.textContent = 'CONNECTING…';
-    document.querySelector('header div[style]').appendChild(statusEl);
-
-    function setApiStatus(online) {
-      statusEl.textContent  = online ? '● API LIVE' : '○ OFFLINE MODE';
-      statusEl.style.color  = online ? '#3dff6e'    : '#f0a500';
-    }
-
-    // ─────────────────────────────────────────────────────────────────
-    // HELPER — safe JSON fetch with timeout
-    // ─────────────────────────────────────────────────────────────────
-    async function apiFetch(path, timeoutMs = 5000) {
-      const ctrl = new AbortController();
-      const tid  = setTimeout(() => ctrl.abort(), timeoutMs);
-      try {
-        const r = await fetch(API_BASE + path, { signal: ctrl.signal });
-        clearTimeout(tid);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return await r.json();
-      } catch (e) {
-        clearTimeout(tid);
-        throw e;
-      }
-    }
-
-    // ─────────────────────────────────────────────────────────────────
-    // MAP SETUP
-    // ─────────────────────────────────────────────────────────────────
-    const map = L.map('map', { zoomControl: false }).setView([13.08, 77.59], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    // ─── Map Setup ────────────────────────────────────────────────────
+    // Using a light, generic OSM style (could use CartoDB Positron for cleaner look, but OSM works universally)
+    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([13.08, 77.58], 12);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19
+    }).addTo(map);
 
     let heatLayer = null;
     let mapMarkers = [];
 
+    function getColorForStatus(status) {
+      if (status === 'online')  return 'var(--status-online)';
+      if (status === 'stale')   return 'var(--status-stale)';
+      return 'var(--status-offline)';
+    }
+    
+    // Helper to extract hex from CSS variable for Leaflet/ChartJS
+    const getHex = (varName) => getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#4a8b71';
+
+    function buildMarker(d) {
+      const lat = d.lat ?? d.latitude;
+      const lng = d.lng ?? d.longitude;
+      if (lat == null || lng == null) return null;
+
+      const hexColor = statusColorHex(d.status);
+      return L.circleMarker([lat, lng], {
+        radius: 8,
+        fillColor: hexColor,
+        color: '#ffffff',
+        weight: 2,
+        fillOpacity: 1,
+        opacity: 1
+      })
+      .bindTooltip(`<div style="font-family:'Inter',sans-serif;font-weight:600;padding:2px;">${d.site_name || d.name || d.id}</div>`, { direction: 'top', offset: [0, -10] })
+      .on('click', () => openDeviceDetail(d));
+    }
+
+    function statusColorHex(status) {
+      if (status === 'online') return '#48bb78';
+      if (status === 'stale') return '#ecc94b';
+      return '#e53e3e';
+    }
+
     function rebuildMap(devices, detections) {
-      // Remove old markers
       mapMarkers.forEach(m => m.remove());
       mapMarkers = [];
       if (heatLayer) { heatLayer.remove(); heatLayer = null; }
 
-      // Heatmap: one point per detection at device location
-      const deviceCoords = {};
-      devices.forEach(d => { deviceCoords[d.id] = [d.lat, d.lng]; });
-      const heat = detections
-        .filter(dt => deviceCoords[dt.device_id])
-        .map(dt => [...deviceCoords[dt.device_id], dt.confidence || 0.6]);
-      if (heat.length === 0) {
-        // fallback seed so map always shows something
-        devices.forEach(d => heat.push([d.lat, d.lng, 0.5]));
-      }
-      heatLayer = L.heatLayer(heat, { radius: 25, blur: 15, gradient: { 0.4: 'blue', 0.6: 'lime', 1: 'green' } }).addTo(map);
-
-      // Device markers
+      const coordMap = {};
       devices.forEach(d => {
-        const color = d.status === 'online' ? '#3dff6e' : (d.status === 'stale' ? '#f0a500' : '#ff4d4d');
-        const marker = L.circleMarker([d.lat, d.lng], { radius: 8, fillColor: color, color: '#fff', weight: 1, fillOpacity: 0.9 })
-          .addTo(map)
-          .on('click', () => openDeviceDetail(d));
-        mapMarkers.push(marker);
+        const lat = d.lat ?? d.latitude;
+        const lng = d.lng ?? d.longitude;
+        if (lat != null) coordMap[d.id] = [lat, lng];
+      });
+
+      const heat = detections
+        .filter(dt => coordMap[dt.device_id])
+        .map(dt => [...coordMap[dt.device_id], dt.confidence || 0.6]);
+
+      if (heat.length === 0) {
+        devices.forEach(d => {
+          const lat = d.lat ?? d.latitude;
+          const lng = d.lng ?? d.longitude;
+          if (lat != null) heat.push([lat, lng, 0.5]);
+        });
+      }
+
+      const primaryAccent = getHex('--accent-primary');
+
+      heatLayer = L.heatLayer(heat, {
+        radius: 35, blur: 25,
+        gradient: { 0.4: '#e6efe9', 0.65: '#8ebf9d', 1.0: '#4a8b71' }
+      }).addTo(map);
+
+      devices.forEach(d => {
+        const m = buildMarker(d);
+        if (m) { m.addTo(map); mapMarkers.push(m); }
       });
     }
 
-    // ─────────────────────────────────────────────────────────────────
-    // OVERLAYS
-    // ─────────────────────────────────────────────────────────────────
-    function openDeviceDetail(d) {
-      // d can come from backend (site_name, battery_pct, last_seen) or mock (name, battery, lastSeen)
-      const displayName  = d.name      || d.site_name  || d.id;
-      const displayBat   = d.battery   ?? d.battery_pct ?? '—';
-      const displayTemp  = d.temp      ?? d.temp_c      ?? '—';
-      const displayLast  = d.lastSeen  || (d.last_seen ? new Date(d.last_seen).toLocaleTimeString() : '—');
-      const displayCount = d.count     ?? '—';
+    // Initialize Map with mock instantly
+    (() => {
+      rebuildMap(MOCK_DEVICES, []);
+    })();
 
-      const content = `
-        <h2 style="color:var(--accent)">${displayName}</h2>
-        <p style="color:var(--text-dim)">ID: ${d.id} | <span class="status-badge status-online">${d.status}</span></p>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin: 20px 0;">
-          <div class="metric-cell" style="background:#1a221b">
-            <div class="m-lab">Battery</div><div class="m-val">${displayBat}%</div>
-          </div>
-          <div class="metric-cell" style="background:#1a221b">
-            <div class="m-lab">Temperature</div><div class="m-val">${displayTemp}°C</div>
-          </div>
-          <div class="metric-cell" style="background:#1a221b">
-            <div class="m-lab">Last Seen</div><div class="m-val" style="font-size:13px">${displayLast}</div>
-          </div>
-          <div class="metric-cell" style="background:#1a221b">
-            <div class="m-lab">Detections</div><div class="m-val">${displayCount}</div>
-          </div>
-        </div>
-        <div class="panel-h">Battery Telemetry (24h)</div>
-        <canvas id="detailChart" style="height:150px;"></canvas>
-      `;
-      showOverlay(content);
-      setTimeout(() => renderMiniChart('detailChart', displayBat), 100);
+    // ─── UI Updaters ──────────────────────────────────────────────────
+    const statusEl = document.getElementById('api-status');
+    function setApiStatus(online) {
+      const text = statusEl.querySelector('span');
+      text.textContent = online ? 'System Active' : 'Offline Mode';
+      statusEl.style.color = online ? 'var(--status-online)' : 'var(--status-stale)';
+      statusEl.style.backgroundColor = online ? 'rgba(72,187,120,0.1)' : 'rgba(236,201,75,0.1)';
     }
 
-    function openSpeciesDetail(s) {
-      const content = `
-        <div style="font-size:40px; margin-bottom:10px;">${s.thumb || '🔊'}</div>
-        <h2 style="color:var(--accent)">${s.name || s.species}</h2>
-        <p><i>${s.sci || ''}</i></p>
-        <div class="metric-cell" style="background:#1a221b; margin: 20px 0;">
-          <div class="m-lab">Total Detections</div><div class="m-val">${s.count}</div>
-        </div>
-        <div class="panel-h">Phenology Heatmap</div>
-        <div style="display:grid; grid-template-columns: repeat(12, 1fr); gap:2px; height:30px; margin-top:10px;">
-          ${Array.from({ length: 12 }).map(() => `<div style="background:rgba(61,255,110,${Math.random().toFixed(2)})"></div>`).join('')}
-        </div>
-        <p style="font-size:10px; color:var(--text-dim); margin-top:5px;">J F M A M J J A S O N D</p>
-      `;
-      showOverlay(content);
-    }
-
-    function showOverlay(html) {
-      document.getElementById('overlay-content').innerHTML = html;
-      document.getElementById('detail-overlay').classList.add('active');
-    }
-
-    function closeOverlay() {
-      document.getElementById('detail-overlay').classList.remove('active');
-    }
-
-    // ─────────────────────────────────────────────────────────────────
-    // RENDERERS
-    // ─────────────────────────────────────────────────────────────────
-
-    // Species timeline
-    function renderSpecies(speciesList) {
-      const list = document.getElementById('species-timeline');
-      list.innerHTML = speciesList.map(s => {
-        // Backend /api/species returns { species, count }
-        // Merge with mock to keep thumb/sci/last/site when available
-        const mock = MOCK_SPECIES.find(m => m.name === s.species) || {};
-        const merged = {
-          name:  s.species || s.name,
-          sci:   mock.sci  || '',
-          thumb: mock.thumb || '🔊',
-          count: s.count   ?? s.count,
-          last:  mock.last || '—',
-          site:  mock.site || '—',
-        };
-        return `
-          <div class="spp-card" onclick='openSpeciesDetail(${JSON.stringify(merged)})'>
-            <div class="spp-thumb">${merged.thumb}</div>
-            <div class="spp-info">
-              <div class="spp-name">${merged.name}</div>
-              <div class="spp-sci">${merged.sci}</div>
-              <div class="spp-meta">Last: ${merged.last} @ ${merged.site}</div>
-            </div>
-            <div class="val-highlight" style="color:var(--accent); font-weight:bold;">${merged.count}</div>
-          </div>`;
-      }).join('');
-    }
-
-    // Device list (right sidebar)
     function renderDevices(devices) {
       const list = document.getElementById('device-list');
+      const online = devices.filter(d => d.status === 'online').length;
+      document.getElementById('stat-nodes').textContent = `${online}/${devices.length}`;
+
       list.innerHTML = devices.map(d => {
-        const name    = d.name      || d.site_name  || d.id;
-        const battery = d.battery   ?? d.battery_pct ?? '—';
-        const lastSeen= d.lastSeen  || (d.last_seen ? new Date(d.last_seen).toLocaleTimeString() : '—');
-        const count   = d.count     ?? '—';
-        const statusColor = d.status === 'online' ? '#3dff6e' : d.status === 'stale' ? '#f0a500' : '#ff4d4d';
+        const name  = d.site_name || d.name || d.id;
+        const bat   = d.battery_pct ?? d.battery ?? '—';
+        const count = d.count ?? '—';
+        const hex   = statusColorHex(d.status);
+        
         return `
-          <div class="list-row spp-card" onclick='openDeviceDetail(${JSON.stringify(d)})'>
-            <div class="status-dot" style="width:8px;height:8px;border-radius:50%;background:${statusColor};margin-top:5px;"></div>
-            <div class="spp-info">
-              <div class="spp-name" style="color:#fff">${name}</div>
-              <div class="spp-meta">${d.id} · ${lastSeen}</div>
-            </div>
-            <div style="font-size:10px; text-align:right;">
-              <div style="color:var(--accent)">${count} Det.</div>
-              <div style="color:var(--text-dim)">${battery}% Bat.</div>
-            </div>
-          </div>`;
+        <div class="list-item" onclick='openDeviceDetail(${JSON.stringify(d)})'>
+          <div class="item-icon" style="background: ${hex}20; color: ${hex}; border-radius: 8px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          </div>
+          <div class="item-content">
+            <div class="item-title">${name}</div>
+            <div class="item-sub">Battery: ${bat}%</div>
+          </div>
+          <div class="item-right">
+            <div class="item-val" style="color:var(--text-main);">${count}</div>
+            <div class="item-sub">det</div>
+          </div>
+        </div>`;
       }).join('');
     }
 
-    // Ecosystem health metrics
-    function renderHealth(diversity, totalDetections) {
-      const shannon  = document.querySelector('.metric-cell:nth-child(1) .m-val');
-      const richness = document.querySelector('.metric-cell:nth-child(2) .m-val');
-      const simpson  = document.querySelector('.metric-cell:nth-child(3) .m-val');
-      const dets     = document.querySelector('.metric-cell:nth-child(4) .m-val');
-
-      if (diversity) {
-        if (shannon)  shannon.textContent  = diversity.shannon_index    ?? '—';
-        if (richness) richness.textContent = diversity.species_richness ?? '—';
-        // Simpson D ≈ 1 - e^(-H), approximated from Shannon for display
-        const H = diversity.shannon_index || 0;
-        if (simpson)  simpson.textContent  = (1 - Math.exp(-H)).toFixed(2);
-      }
-      if (dets && totalDetections !== null) {
-        dets.textContent = totalDetections;
-      }
+    function renderSpecies(list) {
+      const el = document.getElementById('species-timeline');
+      el.innerHTML = list.map((s, i) => {
+        const name  = s.species || s.name;
+        const count = s.count;
+        const mock  = MOCK_SPECIES.find(m => m.name === name) || {};
+        const site  = mock.site || 'Field Detector';
+        const initials = name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+        
+        return `
+        <div class="list-item" onclick='openSpeciesDetail(${JSON.stringify({ name, count, site })})'>
+          <div class="item-icon">${initials}</div>
+          <div class="item-content">
+            <div class="item-title">${name}</div>
+            <div class="item-sub">${site}</div>
+          </div>
+          <div class="item-val">${count}</div>
+        </div>`;
+      }).join('');
     }
 
-    // ─────────────────────────────────────────────────────────────────
-    // CHARTS
-    // ─────────────────────────────────────────────────────────────────
-    let activityChartInst = null;
-    let accumulationChartInst = null;
+    function renderHealth(diversity, total) {
+      if (diversity) {
+        document.getElementById('stat-shannon').textContent  = diversity.shannon_index != null ? Number(diversity.shannon_index).toFixed(2) : '—';
+        document.getElementById('stat-richness').textContent = diversity.species_richness ?? '—';
+      }
+      if (total != null) document.getElementById('stat-detections').textContent = total;
+    }
 
-    function renderActivityChart(hourlyData) {
+    // ─── Charts ───────────────────────────────────────────────────────
+    let actChart = null;
+    function renderActivityChart(data) {
       const ctx = document.getElementById('activityChart');
-      if (activityChartInst) activityChartInst.destroy();
-      activityChartInst = new Chart(ctx, {
+      if (actChart) actChart.destroy();
+      
+      const accent = getHex('--accent-primary');
+      
+      actChart = new Chart(ctx, {
         type: 'bar',
         data: {
-          labels: Array.from({ length: 24 }, (_, i) => i + 'h'),
-          datasets: [{ data: hourlyData, backgroundColor: '#3dff6e' }]
+          labels: Array.from({length:24}, (_,i) => i),
+          datasets: [{ 
+            data, 
+            backgroundColor: `${accent}99`, 
+            hoverBackgroundColor: accent,
+            borderRadius: 4,
+            borderSkipped: false
+          }]
         },
         options: {
           maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
+          plugins: { legend: { display: false }, tooltip: {
+            backgroundColor: 'rgba(255,255,255,0.9)', titleColor: '#2d3748', bodyColor: '#2d3748', borderColor: '#e2e8f0', borderWidth: 1
+          }},
           scales: {
-            x: { grid: { display: false }, ticks: { color: '#4a6b4c', font: { family: 'Inconsolata', size: 9 } } },
-            y: { grid: { color: '#1a221b' }, ticks: { display: false } }
+            x: { grid:{display:false}, ticks:{color:'#718096', maxTicksLimit: 8} },
+            y: { grid:{color:'#f1f5f9', drawBorder: false}, ticks:{display:false} }
           }
         }
       });
     }
 
-    function renderAccumulationChart(topSpecies) {
-      const ctx = document.getElementById('accumulationChart');
-      if (accumulationChartInst) accumulationChartInst.destroy();
-      // Use top-species counts as a ranked accumulation proxy
-      const labels = topSpecies.map(s => s.species || s.name).slice(0, 6);
-      const vals   = topSpecies.map(s => s.count).slice(0, 6);
-      accumulationChartInst = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [{ data: vals, borderColor: '#4db8ff', fill: true, backgroundColor: 'rgba(77,184,255,0.1)', tension: 0.4 }]
-        },
-        options: {
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { grid: { display: false }, ticks: { color: '#4a6b4c' } },
-            y: { grid: { color: '#1a221b' }, ticks: { color: '#4a6b4c' } }
-          }
-        }
-      });
-    }
-
-    function renderMiniChart(id, batteryNow) {
-      const seed = [batteryNow + 1, batteryNow + 1, batteryNow, batteryNow, batteryNow] .map(v => Math.min(100, Math.max(0, v)));
-      new Chart(document.getElementById(id), {
-        type: 'line',
-        data: {
-          labels: ['-4h', '-3h', '-2h', '-1h', 'Now'],
-          datasets: [{ data: seed, borderColor: '#3dff6e', pointRadius: 0 }]
-        },
-        options: {
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: { y: { display: false }, x: { grid: { display: false }, ticks: { color: '#4a6b4c' } } }
-        }
-      });
-    }
-
-    // ─────────────────────────────────────────────────────────────────
-    // DEFAULT CHART BOOT  (shown instantly, before first API response)
-    // ─────────────────────────────────────────────────────────────────
-    renderActivityChart([5, 2, 1, 0, 10, 45, 80, 60, 30, 20, 15, 12, 14, 18, 25, 40, 75, 90, 55, 30, 20, 15, 10, 8]);
-    renderAccumulationChart(MOCK_SPECIES.map(s => ({ species: s.name, count: s.count })));
-    renderSpecies(MOCK_SPECIES.map(s => ({ ...s, species: s.name })));
+    // Init Defaults
+    renderActivityChart([12, 5, 2, 1, 15, 60, 110, 80, 45, 30, 25, 20, 18, 22, 35, 50, 95, 120, 80, 40, 25, 18, 15, 10]);
     renderDevices(MOCK_DEVICES);
+    renderSpecies(MOCK_SPECIES.map(s => ({ ...s, species: s.name })));
 
-    // ─────────────────────────────────────────────────────────────────
-    // EDGE DEVICE AUTO-REGISTRATION
-    // ─────────────────────────────────────────────────────────────────
-    // The edge simulator sends detections (with lat/lng/battery_pct) but
-    // never registers the device itself.  This function fills that gap:
-    // for every device_id found in detections that is NOT already in the
-    // devices table, it calls POST /api/devices using the coordinates and
-    // battery level taken directly from that device's most recent detection.
-    async function autoRegisterEdgeDevices(knownDevices, detections) {
-      const knownIds = new Set(knownDevices.map(d => d.id));
+    // ─── Overlays & Details ───────────────────────────────────────────
+    const oCard = document.getElementById('detail-card');
+    const oContent = document.getElementById('detail-content');
 
-      // Group detections by device_id; keep the most-recent per device
-      const latestByDevice = {};
-      detections.forEach(dt => {
-        const prev = latestByDevice[dt.device_id];
-        if (!prev || new Date(dt.timestamp) > new Date(prev.timestamp)) {
-          latestByDevice[dt.device_id] = dt;
-        }
-      });
-
-      // Register any device not yet known to the backend
-      const newIds = Object.keys(latestByDevice).filter(id => !knownIds.has(id));
-      if (newIds.length === 0) return false; // nothing to do
-
-      const registrations = newIds.map(id => {
-        const dt = latestByDevice[id];
-        // Guard: skip if coords are clearly invalid (0,0 = simulator dummy GPS)
-        const hasCoords = dt.latitude !== 0 || dt.longitude !== 0;
-        return fetch(`${API_BASE}/api/devices`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id:          dt.device_id,
-            // Build a readable site name from the id, e.g. "edge-device-001" → "Edge Device 001"
-            site_name:   dt.device_id
-                           .replace(/[-_]/g, ' ')
-                           .replace(/\b\w/g, c => c.toUpperCase()),
-            lat:         hasCoords ? dt.latitude  : 13.08 + Math.random() * 0.08,
-            lng:         hasCoords ? dt.longitude : 77.55 + Math.random() * 0.08,
-            battery_pct: dt.battery_pct ?? 100,
-          }),
-        })
-        .then(r => {
-          if (r.ok) console.info(`[EchoSense] Auto-registered edge device: ${id}`);
-          else      console.warn(`[EchoSense] Failed to register ${id}: HTTP ${r.status}`);
-        })
-        .catch(e => console.warn(`[EchoSense] Registration error for ${id}:`, e.message));
-      });
-
-      await Promise.allSettled(registrations);
-      return true; // signal that at least one registration was attempted
+    function closeOverlay() {
+      oCard.classList.remove('active');
     }
 
-    // ─────────────────────────────────────────────────────────────────
-    // MAIN DATA REFRESH — fetches all backend endpoints in parallel
-    // ─────────────────────────────────────────────────────────────────
-    async function refreshData() {
+    function openDeviceDetail(d) {
+      const name = d.site_name || d.name || d.id;
+      const bat  = d.battery_pct ?? d.battery ?? 0;
+      const temp = d.temp_c ?? d.temp ?? '--';
+      const last = d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Just now';
+      
+      oContent.innerHTML = `
+        <div class="d-header">
+          <div class="d-title">${name}</div>
+          <div class="d-subtitle" style="display:flex; align-items:center; gap:8px;">
+            <div class="status-dot" style="background:${statusColorHex(d.status)}"></div>
+            ID: ${d.id}
+          </div>
+        </div>
+        
+        <div class="d-grid">
+          <div class="d-stat"><div class="t-lab">Battery Level</div><div class="t-val">${bat}%</div></div>
+          <div class="d-stat"><div class="t-lab">Temperature</div><div class="t-val">${temp}°C</div></div>
+          <div class="d-stat" style="grid-column: span 2"><div class="t-lab">Last Communicated</div><div class="t-val" style="font-size:1rem">${last}</div></div>
+          <div class="d-stat" style="grid-column: span 2"><div class="t-lab">Total Detections Logged</div><div class="t-val">${d.count || 0}</div></div>
+        </div>
+      `;
+      oCard.classList.add('active');
+    }
+
+    async function apiFetchSafe(path) {
+      try { return await apiFetch(path); } catch { return null; }
+    }
+
+    async function openSpeciesDetail(s) {
+      const name = s.name || s.species;
+      oContent.innerHTML = `
+        <div class="d-header">
+          <div class="d-title">${name}</div>
+          <div class="d-subtitle">Primary Region: ${s.site || 'Unknown'}</div>
+        </div>
+        <div class="d-stat" style="margin-bottom:24px;">
+          <div class="t-lab">Overall Detections</div>
+          <div class="t-val" style="font-size: 2.5rem; color: var(--accent-primary);">${s.count}</div>
+        </div>
+        <div id="pheno-inject">
+          <div class="t-lab" style="margin-bottom:12px;">Temporal Analysis</div>
+          <div style="color:var(--text-muted); font-size: 0.85rem;">Retrieving ecosystem patterns...</div>
+        </div>
+      `;
+      oCard.classList.add('active');
+
+      const pheno = await apiFetchSafe('/api/analytics/phenology?species=' + encodeURIComponent(name));
+      const inject = document.getElementById('pheno-inject');
+      if (!pheno || !pheno.first_seen) {
+        inject.innerHTML = `<div class="t-lab">Temporal Analysis</div><div style="color:var(--text-muted); font-size: 0.85rem; margin-top:8px;">Insufficient data for phenology mapping.</div>`;
+        return;
+      }
+
+      const fd = new Date(pheno.first_seen).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+      const ld = new Date(pheno.last_seen).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+      const pd = pheno.peak_14_day_start ? new Date(pheno.peak_14_day_start).toLocaleDateString(undefined, {month:'short', day:'numeric'}) : '—';
+      const accent = getHex('--accent-primary');
+      
+      inject.innerHTML = `
+        <div class="t-lab" style="margin-bottom: 12px">Temporal Analysis</div>
+        <div class="d-grid" style="margin-bottom:16px;">
+          <div class="d-stat"><div class="t-lab">First Seen</div><div class="t-val" style="font-size:1rem">${fd}</div></div>
+          <div class="d-stat"><div class="t-lab">Last Seen</div><div class="t-val" style="font-size:1rem">${ld}</div></div>
+        </div>
+        <div class="d-stat" style="margin-bottom:24px;">
+          <div class="t-lab">Peak 14-Day Activity Period</div>
+          <div class="t-val" style="font-size:1.1rem; margin-top:4px;">${pd} <span style="font-weight:400; font-size:0.85rem; color:var(--text-muted);">(${pheno.peak_count} det)</span></div>
+        </div>
+        <div class="t-lab">Annual Intensity Map</div>
+        <div class="heatmap-grid">
+          ${pheno.monthly_heatmap.map(v => `<div class="heatmap-cell" style="background:rgba(74, 139, 113, ${Math.max(0.05, v)})" title="${Math.round(v*100)}%"></div>`).join('')}
+        </div>
+        <div class="heatmap-labels">
+          ${["J","F","M","A","M","J","J","A","S","O","N","D"].map(m => `<span>${m}</span>`).join('')}
+        </div>
+      `;
+    }
+
+    // ─── Network & Polling ────────────────────────────────────────────
+    async function refresh() {
       try {
-        // Parallel fetch: devices, detections (latest 200), species counts,
-        // activity curve, diversity, today's detection count
-        let [devices, detections, speciesList, actCurve, diversity, todayCount] = await Promise.all([
+        let [devices, detections, species, actCurve, diversity, today] = await Promise.all([
           apiFetch('/api/devices'),
           apiFetch('/api/detections?limit=200'),
           apiFetch('/api/species'),
@@ -750,76 +610,39 @@
 
         setApiStatus(true);
 
-        // ── Auto-register any edge devices the backend doesn't know yet ──
-        // If new registrations were made, re-fetch the devices list so the
-        // map renders the newly-seen nodes in this same cycle.
-        const registered = await autoRegisterEdgeDevices(devices, detections);
-        if (registered) {
-          devices = await apiFetch('/api/devices');
+        // Auto-register mock logic placeholder for real edge
+        const knownIds = new Set(devices.map(d => d.id));
+        const newIds = [...new Set(detections.map(d=>d.device_id).filter(id=>!knownIds.has(id)))];
+        if (newIds.length) {
+           await Promise.all(newIds.map(id => fetch(`${API_BASE}/api/devices`, {
+             method:'POST', headers:{'Content-Type':'application/json'},
+             body: JSON.stringify({ id, site_name: id, lat: 13.08+Math.random()*0.1, lng: 77.58+Math.random()*0.1, battery_pct: 100 })
+           })));
+           devices = await apiFetch('/api/devices');
         }
 
-        // ── Normalise device objects for the rest of the UI ──────────
-        // Backend returns: { id, site_name, lat, lng, last_seen, battery_pct, status }
-        // The UI helpers also accept this shape now, but we enrich with
-        // detection count per device for the sidebar display.
-        const detCountMap = {};
-        detections.forEach(dt => {
-          detCountMap[dt.device_id] = (detCountMap[dt.device_id] || 0) + 1;
-        });
-        const normDevices = devices.map(d => ({
-          ...d,
-          name:     d.site_name,
-          pos:      [d.lat, d.lng],
-          battery:  d.battery_pct,
-          temp:     d.temp_c,
-          lastSeen: new Date(d.last_seen).toLocaleTimeString(),
-          count:    detCountMap[d.id] || 0,
-        }));
+        const detCount = {};
+        detections.forEach(dt => detCount[dt.device_id] = (detCount[dt.device_id]||0)+1);
+        const normDevices = devices.map(d => ({ ...d, count: detCount[d.id] || 0 }));
 
-        // ── Render all sections ──────────────────────────────────────
         rebuildMap(normDevices, detections);
         renderDevices(normDevices);
-        renderSpecies(speciesList.length ? speciesList : MOCK_SPECIES.map(s => ({ species: s.name, count: s.count })));
-        renderHealth(diversity, todayCount?.count ?? null);
+        renderSpecies(species.length ? species : MOCK_SPECIES.map(s => ({ species:s.name, count:s.count })));
+        renderHealth(diversity, today?.count ?? null);
         renderActivityChart(actCurve.mean_detections);
-        const topSpp = diversity.top_species && diversity.top_species.length
-          ? diversity.top_species
-          : MOCK_SPECIES.map(s => ({ species: s.name, count: s.count }));
-        renderAccumulationChart(topSpp);
 
       } catch (err) {
-        // Backend unreachable — keep showing mock / previous data, update indicator
         setApiStatus(false);
-        console.warn('[EchoSense] Backend unreachable, using mock data.', err.message);
-        // Initial paint already done above with mock data; nothing more to do.
       }
     }
 
-    // ─────────────────────────────────────────────────────────────────
-    // INITIAL MAP SEED  (mock, replaced on first successful API call)
-    // ─────────────────────────────────────────────────────────────────
-    (() => {
-      const hd = [[13.08, 77.59, 0.8], [13.085, 77.595, 0.5], [13.12, 77.62, 0.9]];
-      heatLayer = L.heatLayer(hd, { radius: 25, blur: 15, gradient: { 0.4: 'blue', 0.6: 'lime', 1: 'green' } }).addTo(map);
-      MOCK_DEVICES.forEach(d => {
-        const color = d.status === 'online' ? '#3dff6e' : (d.status === 'stale' ? '#f0a500' : '#ff4d4d');
-        const marker = L.circleMarker(d.pos, { radius: 8, fillColor: color, color: '#fff', weight: 1, fillOpacity: 0.9 })
-          .addTo(map)
-          .on('click', () => openDeviceDetail(d));
-        mapMarkers.push(marker);
-      });
-    })();
-
-    // ─────────────────────────────────────────────────────────────────
-    // CLOCK + POLLING
-    // ─────────────────────────────────────────────────────────────────
+    // Init
     setInterval(() => {
-      document.getElementById('clock').innerText = new Date().toTimeString().split(' ')[0];
+      document.getElementById('clock').textContent = new Date().toLocaleTimeString([], {hour12: false});
     }, 1000);
-
-    refreshData();                                      // first call immediately
-    setInterval(refreshData, POLL_INTERVAL_MS);         // then every 30 s
+    
+    refresh();
+    setInterval(refresh, POLL_MS);
   </script>
 </body>
-
 </html>
