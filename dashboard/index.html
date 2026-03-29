@@ -106,7 +106,7 @@
 
     /* Top Bar Metrics */
     .top-metrics {
-      display: flex; gap: 32px; align-items: center;
+      display: flex; gap: 20px; align-items: center;
     }
     .t-metric { display: flex; flex-direction: column; align-items: center; }
     .t-val { font-weight: 600; font-size: 1.2rem; color: var(--text-main); }
@@ -250,6 +250,7 @@
         <div class="t-metric"><span class="t-val" id="stat-richness">—</span><span class="t-lab">Unique Species</span></div>
         <div class="t-metric"><span class="t-val" id="stat-detections">—</span><span class="t-lab">Total Detections</span></div>
         <div class="t-metric"><span class="t-val" id="stat-nodes">—</span><span class="t-lab">Active Nodes</span></div>
+        <div class="t-metric"><span class="t-val" id="clock" style="font-variant-numeric: tabular-nums; letter-spacing: 0.04em;">—</span><span class="t-lab">Local Time</span></div>
       </div>
 
       <div class="status-badge" id="api-status">
@@ -306,23 +307,23 @@
       return resp.json();
     }
 
-    // ─── Mock Data ────────────────────────────────────────────────────
+    // ─── Mock Data (Regional Uttarakhand Species) ────────────────────
     const MOCK_DEVICES = [
-      { id: 'ECHO-01', site_name: 'Valley Station', lat: 13.08,  lng: 77.59,  status: 'online',  battery_pct: 92, temp_c: 24, last_seen: new Date().toISOString(), count: 412 },
-      { id: 'ECHO-02', site_name: 'Ridge Sensor',  lat: 13.12,  lng: 77.62,  status: 'online',  battery_pct: 78, temp_c: 22, last_seen: new Date().toISOString(), count: 188 },
-      { id: 'ECHO-03', site_name: 'Wetland Node',   lat: 13.05,  lng: 77.52,  status: 'stale',   battery_pct: 15, temp_c: 21, last_seen: new Date(Date.now()-12*3600000).toISOString(), count: 236 }
+      { id: 'E-NK', site_name: 'Nainital Lake Node', lat: 29.3919, lng: 79.4542, status: 'online', battery_pct: 95, temp_c: 18, last_seen: new Date().toISOString(), count: 124 },
+      { id: 'E-PG', site_name: 'Pangot Forest Node', lat: 29.4351, lng: 79.3951, status: 'online', battery_pct: 88, temp_c: 16, last_seen: new Date().toISOString(), count: 86 },
+      { id: 'E-KB', site_name: 'Kilbury Reserve Node', lat: 29.3726, lng: 79.4231, status: 'online', battery_pct: 92, temp_c: 15, last_seen: new Date().toISOString(), count: 42 }
     ];
 
     const MOCK_SPECIES = [
-      { name: 'Common Kingfisher', count: 45, last: '10 mins ago', site: 'Wetland Node' },
-      { name: 'Malabar Pied Hornbill', count: 12, last: '2 hours ago', site: 'Valley Station' },
-      { name: 'Indian Peafowl', count: 86, last: '1 hour ago', site: 'Ridge Sensor' },
-      { name: 'Lion-Tailed Macaque', count: 4, last: '1 day ago', site: 'Valley Station' }
+      { name: 'Pycnonotus leucogenys', count: 42, last: '5 mins ago', site: 'Nainital-Lake' },
+      { name: 'Urocissa erythroryncha', count: 12, last: '1 hour ago', site: 'Pangot-Forest' },
+      { name: 'Eumyias thalassinus', count: 28, last: '10 mins ago', site: 'Kilbury-Reserve' },
+      { name: 'Lophura leucomelanos', count: 4, last: '3 hours ago', site: 'Pangot-Forest' }
     ];
 
     // ─── Map Setup ────────────────────────────────────────────────────
-    // Using a light, generic OSM style (could use CartoDB Positron for cleaner look, but OSM works universally)
-    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([13.08, 77.58], 12);
+    // Re-centering on Nainital / Kumaon region of Uttarakhand
+    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([29.39, 79.43], 12);
     L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
       maxZoom: 19
     }).addTo(map);
@@ -637,10 +638,13 @@
     }
 
     // Init
-    setInterval(() => {
-      document.getElementById('clock').textContent = new Date().toLocaleTimeString([], {hour12: false});
-    }, 1000);
-    
+    const clockEl = document.getElementById('clock');
+    function tickClock() {
+      clockEl.textContent = new Date().toLocaleTimeString([], { hour12: false });
+    }
+    tickClock(); // set immediately, no blank flash
+    setInterval(tickClock, 1000);
+
     refresh();
     setInterval(refresh, POLL_MS);
   </script>

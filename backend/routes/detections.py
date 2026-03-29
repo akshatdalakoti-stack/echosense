@@ -6,11 +6,8 @@ from pydantic import BaseModel, validator
 from datetime import datetime
 from typing import Optional, List
 
-from ..database import get_db, Detection
+from ..database import get_db, Detection, Device
 from ..logic.binary_parser import parse_binary_payload
-
-
-from ..database import get_db, Detection
 
 router = APIRouter()
 
@@ -101,14 +98,34 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
     Accept a raw 22-byte LoRa-style binary payload.
     - Decodes with logic.binary_parser.parse_binary_payload
     - Checks for duplicate (device_id + timestamp + species)
+    - Upserts Device.last_seen so the node stays "online" while transmitting
     """
     body = await request.body()
     try:
         data = parse_binary_payload(body)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    
-    # Check for duplicate
+
+    # ── Upsert device — create on first contact, heartbeat on every packet ──
+    device = db.query(Device).filter(Device.id == data["device_id"]).first()
+    if device:
+        device.last_seen = datetime.utcnow()
+        if data.get("battery_pct") is not None:
+            device.battery_pct = data["battery_pct"]
+    else:
+        # Auto-register with coords embedded in the binary payload
+        device = Device(
+            id=data["device_id"],
+            site_name=data["device_id"],   # dashboard can rename later
+            lat=data.get("latitude", 0.0),
+            lng=data.get("longitude", 0.0),
+            battery_pct=data.get("battery_pct", 100),
+            last_seen=datetime.utcnow(),
+        )
+        db.add(device)
+    db.commit()
+
+    # ── Check for duplicate detection ───────────────────────────────────
     existing = db.query(Detection).filter(
         Detection.device_id == data["device_id"],
         Detection.timestamp == data["timestamp"],
@@ -134,7 +151,7 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         return {"status": "ok", "message": "duplicate ignored"}
-    
+
     return {"status": "ok", "message": "ingested"}
 
 
