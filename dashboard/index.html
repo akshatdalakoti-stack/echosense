@@ -300,6 +300,12 @@
     const API_BASE = 'http://127.0.0.1:8000';
     const POLL_MS  = 30000;
 
+    async function apiFetch(path) {
+      const resp = await fetch(API_BASE + path);
+      if (!resp.ok) throw new Error(`API Error: ${resp.status}`);
+      return resp.json();
+    }
+
     // ─── Mock Data ────────────────────────────────────────────────────
     const MOCK_DEVICES = [
       { id: 'ECHO-01', site_name: 'Valley Station', lat: 13.08,  lng: 77.59,  status: 'online',  battery_pct: 92, temp_c: 24, last_seen: new Date().toISOString(), count: 412 },
