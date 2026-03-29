@@ -1,7 +1,6 @@
 # 🦉 EchoSense
 
 **Real-time, longitudinal biodiversity monitoring** at the edge. EchoSense measures the pulse of ecosystems by capturing, identifying, and analyzing wildlife soundscapes in remote environments.
----
 
 ![EchoSense Demonstration](docs/images/demo.gif)
 
