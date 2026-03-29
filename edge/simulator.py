@@ -107,17 +107,28 @@ DEFAULT_SLEEP: int = 5            # seconds between processing loops
 REQUEST_TIMEOUT: int = 10         # seconds
 
 # Fake species pool used in --demo mode
+# Regional birds of Nainital & Kumaon Himalayas, Uttarakhand
 _DEMO_SPECIES: List[str] = [
-    "Turdus migratorius",       # American Robin
-    "Cyanocitta cristata",      # Blue Jay
-    "Cardinalis cardinalis",    # Northern Cardinal
-    "Zenaida macroura",         # Mourning Dove
-    "Melospiza melodia",        # Song Sparrow
-    "Poecile atricapillus",     # Black-capped Chickadee
-    "Sitta carolinensis",       # White-breasted Nuthatch
-    "Spinus tristis",           # American Goldfinch
-    "Setophaga ruticilla",      # American Redstart
-    "Vireo olivaceus",          # Red-eyed Vireo
+    "Pycnonotus leucogenys",      # Himalayan Bulbul
+    "Urocissa erythroryncha",     # Red-billed Blue Magpie
+    "Eumyias thalassinus",        # Verditer Flycatcher
+    "Turdus boulboul",            # Grey-winged Blackbird
+    "Lophura leucomelanos",       # Kalij Pheasant
+    "Phoenicurus leucocephalus",  # White-capped Water Redstart
+    "Phoenicurus fuliginosus",    # Plumbeous Water Redstart
+    "Garrulax albogularis",       # White-throated Laughingthrush
+    "Heterophasia capistrata",    # Rufous Sibia
+    "Myophonus caeruleus",        # Blue Whistling Thrush
+    "Spilopelia chinensis",       # Spotted Dove
+    "Streptopelia orientalis",    # Oriental Turtle Dove
+    "Spilornis cheela",           # Crested Serpent Eagle
+    "Dendrocoptes auriceps",      # Brown-fronted Woodpecker
+    "Yuhina gularis",             # Stripe-throated Yuhina
+    "Nucifraga caryocatactes",   # Himalayan Nutcracker
+    "Carpodacus erythrinus",      # Common Rosefinch
+    "Phylloscopus xanthoschistos",# Grey-hooded Warbler
+    "Niltava sundara",            # Rufous-bellied Niltava
+    "Ficedula superciliaris",     # Ultramarine Flycatcher
 ]
 
 # ---------------------------------------------------------------------------
@@ -305,18 +316,28 @@ def build_payload(
         "longitude": float(os.environ.get("EDGE_LNG", 0.0)),
     }
 
+# Species index map for 22-byte binary LoRa packets (Nainital region)
 SPECIES_LOOKUP_REV = {
-    "Strix aluco": 0,
-    "Turdus migratorius": 1,
-    "Cyanocitta cristata": 2,
-    "Cardinalis cardinalis": 3,
-    "Zenaida macroura": 4,
-    "Melospiza melodia": 5,
-    "Poecile atricapillus": 6,
-    "Sitta carolinensis": 7,
-    "Spinus tristis": 8,
-    "Setophaga ruticilla": 9,
-    "Vireo olivaceus": 10,
+    "Pycnonotus leucogenys":       0,   # Himalayan Bulbul
+    "Urocissa erythroryncha":      1,   # Red-billed Blue Magpie
+    "Eumyias thalassinus":         2,   # Verditer Flycatcher
+    "Turdus boulboul":             3,   # Grey-winged Blackbird
+    "Lophura leucomelanos":        4,   # Kalij Pheasant
+    "Phoenicurus leucocephalus":   5,   # White-capped Water Redstart
+    "Phoenicurus fuliginosus":     6,   # Plumbeous Water Redstart
+    "Garrulax albogularis":        7,   # White-throated Laughingthrush
+    "Heterophasia capistrata":     8,   # Rufous Sibia
+    "Myophonus caeruleus":         9,   # Blue Whistling Thrush
+    "Spilopelia chinensis":        10,  # Spotted Dove
+    "Streptopelia orientalis":     11,  # Oriental Turtle Dove
+    "Spilornis cheela":            12,  # Crested Serpent Eagle
+    "Dendrocoptes auriceps":       13,  # Brown-fronted Woodpecker
+    "Yuhina gularis":              14,  # Stripe-throated Yuhina
+    "Nucifraga caryocatactes":    15,  # Himalayan Nutcracker
+    "Carpodacus erythrinus":       16,  # Common Rosefinch
+    "Phylloscopus xanthoschistos": 17,  # Grey-hooded Warbler
+    "Niltava sundara":             18,  # Rufous-bellied Niltava
+    "Ficedula superciliaris":      19,  # Ultramarine Flycatcher
 }
 
 def build_binary_payload(
