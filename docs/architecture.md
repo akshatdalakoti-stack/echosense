@@ -3,7 +3,7 @@
 EchoSense is a distributed acoustic monitoring platform designed for high-resolution wildlife tracking in remote, low-bandwidth environments.
 
 ### System Architecture Diagram
-![System Architecture Diagram](images/architecture.png)
+![System Architecture Diagram](images/architectureFull.png)
 
 ## 1. Edge Intelligence Layer
 The edge devices (simulated or real hardware) handle the heaviest computational load to minimize data transmission costs.
