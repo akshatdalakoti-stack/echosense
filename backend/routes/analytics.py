@@ -31,6 +31,17 @@ class DiversityOut(BaseModel):
     top_species: List[TopSpecies]
 
 
+class PhenologyOut(BaseModel):
+    species: str
+    first_seen: Optional[datetime]
+    last_seen: Optional[datetime]
+    peak_14_day_start: Optional[datetime]
+    peak_14_day_end: Optional[datetime]
+    peak_count: int
+    season_length_days: Optional[int]
+    monthly_heatmap: List[float]
+
+
 # ── Routes ──────────────────────────────────────────────────────
 
 @router.get("/api/analytics/activity-curve", response_model=ActivityCurveOut)
@@ -114,4 +125,72 @@ def diversity(
         species_richness=species_richness,
         shannon_index=shannon_index,
         top_species=top_species,
+    )
+
+
+@router.get("/api/analytics/phenology", response_model=PhenologyOut)
+def get_phenology(
+    species: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    """
+    Compute phenology metrics for a given species:
+    - First and last seen dates
+    - Peak 14-day window
+    - Monthly heat map (normalized active months)
+    """
+    query = db.query(Detection).filter(Detection.species == species).order_by(Detection.timestamp.asc())
+    detections = query.all()
+
+    if not detections:
+        return PhenologyOut(
+            species=species,
+            first_seen=None,
+            last_seen=None,
+            peak_14_day_start=None,
+            peak_14_day_end=None,
+            peak_count=0,
+            season_length_days=None,
+            monthly_heatmap=[0.0] * 12
+        )
+
+    first_seen = detections[0].timestamp
+    last_seen = detections[-1].timestamp
+    season_length_days = max(1, (last_seen - first_seen).days)
+
+    # Monthly heatmap (count per month)
+    monthly_counts = [0] * 12
+    for det in detections:
+        monthly_counts[det.timestamp.month - 1] += 1
+        
+    max_month = max(monthly_counts) or 1
+    monthly_heatmap = [round(c / max_month, 2) for c in monthly_counts]
+
+    # Peak 14-day window
+    peak_start = None
+    peak_count = 0
+    
+    # Sliding window logic
+    for i, det_start in enumerate(detections):
+        window_start = det_start.timestamp
+        window_end = window_start + timedelta(days=14)
+        count = 0
+        for j in range(i, len(detections)):
+            if detections[j].timestamp <= window_end:
+                count += 1
+            else:
+                break
+        if count > peak_count:
+            peak_count = count
+            peak_start = window_start
+
+    return PhenologyOut(
+        species=species,
+        first_seen=first_seen,
+        last_seen=last_seen,
+        peak_14_day_start=peak_start,
+        peak_14_day_end=peak_start + timedelta(days=14) if peak_start else None,
+        peak_count=peak_count,
+        season_length_days=season_length_days,
+        monthly_heatmap=monthly_heatmap
     )
