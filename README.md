@@ -31,11 +31,12 @@ The backend is a high-throughput FastAPI service designed to handle hundreds of 
 
 ### 3. Monitoring Dashboard
 
-A minimalist, nocturnal-themed interface that visualizes complex ecosystem health metrics in real-time.
+A functional, light-themed interface that visualizes complex ecosystem health metrics in real-time.
 
-- **Real-Time Map**: Provides a spatial overview of detection densities via heatmaps.
-- **Species Timeline**: A chronological feed of recent detections with deep-dives into seasonal phenology.
-- **System Telemetry**: Tracks the health, battery levels, and temperatures of all active field nodes.
+- **Interactive Map**: A full-viewport spatial overview of detection densities via heatmaps.
+- **Floating HUD**: Centralized metrics for Ecosystem Health (Shannon Index), Richness, and Total Detections.
+- **Node & Species Logs**: Streamlined, floating side panels for tracking field node status and chronological detection logs.
+- **Deep-Dive Analytics**: Access seasonal phenology and annual intensity heatmaps for each species.
 
 ---
 
@@ -68,6 +69,19 @@ To run the EchoSense full stack, ensure your environment meets the following req
     ./run_app
     ```
     Drop `.wav` audio files into the `edge/recordings/` directory to trigger the end-to-end processing.
+
+### Simulating a Multi-Node Network
+
+To demonstrate a full mesh network in your terminal, you can run multiple instances of the simulator with unique IDs and locations:
+
+```bash
+# Terminal 1: Node in the Valley
+./run_demo --device-id VALLEY-01 --lat 13.08 --lng 77.59
+
+# Terminal 2: Node on the Ridge
+./run_demo --device-id RIDGE-02 --lat 13.12 --lng 77.62
+```
+Each node will automatically register and appear on the dashboard map.
 
 ---
 
