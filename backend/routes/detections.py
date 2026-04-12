@@ -1,15 +1,23 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, validator
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List
+from collections import defaultdict
+import csv
+import io
+import logging
 
 from ..database import get_db, Detection, Device
 from ..logic.binary_parser import parse_binary_payload
 
 router = APIRouter()
+
+# Global rate limiting cache: device_id -> list of timestamps
+rate_limit_store = defaultdict(list)
 
 
 # ── Pydantic Schemas ────────────────────────────────────────────
@@ -59,7 +67,34 @@ def create_detections(detections: List[DetectionCreate], db: Session = Depends(g
     Accept a JSON list of detection objects.
     - Validates confidence >= 0.3 (handled by Pydantic)
     - Checks for duplicate (device_id + timestamp + species) before inserting
+    - Applies rate limiting and bounds checking
     """
+    now = datetime.utcnow()
+    window_start = now - timedelta(minutes=60)
+    
+    device_counts = defaultdict(int)
+    for det in detections:
+        device_counts[det.device_id] += 1
+        
+    for device_id, count in device_counts.items():
+        rate_limit_store[device_id] = [t for t in rate_limit_store[device_id] if t > window_start]
+        if len(rate_limit_store[device_id]) + count > 1000:
+            logging.warning(f"Rate limit exceeded for device_id: {device_id}")
+            raise HTTPException(status_code=429, detail="rate limit exceeded")
+            
+    device_map = {}
+    for det in detections:
+        if det.device_id not in device_map:
+            device_map[det.device_id] = db.query(Device).filter(Device.id == det.device_id).first()
+            
+        device = device_map[det.device_id]
+        if device:
+            if abs(det.latitude - device.lat) > 0.1 or abs(det.longitude - device.lng) > 0.1:
+                raise HTTPException(status_code=400, detail="coordinates out of bounds for device")
+
+    for device_id, count in device_counts.items():
+        rate_limit_store[device_id].extend([now] * count)
+
     created = []
     for det in detections:
         # Check for duplicate
@@ -106,9 +141,21 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    device_id = data["device_id"]
+    now = datetime.utcnow()
+    window_start = now - timedelta(minutes=60)
+    
+    rate_limit_store[device_id] = [t for t in rate_limit_store[device_id] if t > window_start]
+    if len(rate_limit_store[device_id]) + 1 > 1000:
+        logging.warning(f"Rate limit exceeded for device_id: {device_id}")
+        raise HTTPException(status_code=429, detail="rate limit exceeded")
+
     # ── Upsert device — create on first contact, heartbeat on every packet ──
-    device = db.query(Device).filter(Device.id == data["device_id"]).first()
+    device = db.query(Device).filter(Device.id == device_id).first()
     if device:
+        if abs(data["latitude"] - device.lat) > 0.1 or abs(data["longitude"] - device.lng) > 0.1:
+            raise HTTPException(status_code=400, detail="coordinates out of bounds for device")
+            
         device.last_seen = datetime.utcnow()
         if data.get("battery_pct") is not None:
             device.battery_pct = data["battery_pct"]
@@ -151,6 +198,8 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         return {"status": "ok", "message": "duplicate ignored"}
+
+    rate_limit_store[device_id].append(now)
 
     return {"status": "ok", "message": "ingested"}
 
@@ -200,3 +249,54 @@ def get_species(db: Session = Depends(get_db)):
         .all()
     )
     return [SpeciesCount(species=row[0], count=row[1]) for row in results]
+
+
+@router.get("/api/export")
+def export_detections(format: str = Query(..., regex="^(csv|geojson)$"), db: Session = Depends(get_db)):
+    """
+    Exports all detections in CSV or GeoJSON format.
+    """
+    detections = db.query(Detection).all()
+    
+    if format == "csv":
+        def iter_csv():
+            output = io.StringIO()
+            writer = csv.writer(output)
+            writer.writerow(["id", "device_id", "species", "confidence", "timestamp", "latitude", "longitude"])
+            yield output.getvalue()
+            output.seek(0)
+            output.truncate(0)
+            
+            for d in detections:
+                writer.writerow([
+                    d.id, d.device_id, d.species, d.confidence,
+                    d.timestamp.isoformat(), d.latitude, d.longitude
+                ])
+                yield output.getvalue()
+                output.seek(0)
+                output.truncate(0)
+                
+        return StreamingResponse(
+            iter_csv(),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=export.csv"}
+        )
+        
+    elif format == "geojson":
+        features = []
+        for d in detections:
+            features.append({
+                "type": "Feature",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [d.longitude, d.latitude]
+                },
+                "properties": {
+                    "id": d.id,
+                    "device_id": d.device_id,
+                    "species": d.species,
+                    "confidence": d.confidence,
+                    "timestamp": d.timestamp.isoformat()
+                }
+            })
+        return {"type": "FeatureCollection", "features": features}
