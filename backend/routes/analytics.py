@@ -42,6 +42,17 @@ class PhenologyOut(BaseModel):
     monthly_heatmap: List[float]
 
 
+class TimelineOut(BaseModel):
+    date: str
+    count: int
+
+
+class SiteDiversityOut(BaseModel):
+    date: str
+    shannon_index: float
+    species_richness: int
+
+
 # ── Routes ──────────────────────────────────────────────────────
 
 @router.get("/api/analytics/activity-curve", response_model=ActivityCurveOut)
@@ -194,3 +205,66 @@ def get_phenology(
         season_length_days=season_length_days,
         monthly_heatmap=monthly_heatmap
     )
+
+
+@router.get("/api/species/{name}/timeline", response_model=List[TimelineOut])
+def species_timeline(name: str, db: Session = Depends(get_db)):
+    """
+    Return a list of {date, count} showing detections per day for a species.
+    """
+    results = (
+        db.query(func.date(Detection.timestamp).label("date"), func.count(Detection.id).label("count"))
+        .filter(Detection.species == name)
+        .group_by(func.date(Detection.timestamp))
+        .order_by(func.date(Detection.timestamp).asc())
+        .all()
+    )
+    return [{"date": str(row[0]), "count": row[1]} for row in results]
+
+
+@router.get("/api/sites/{site_id}/diversity", response_model=List[SiteDiversityOut])
+def site_diversity_timeline(site_id: str, db: Session = Depends(get_db)):
+    """
+    Return a list of {date, shannon_index, species_richness} computed on a rolling 7-day window.
+    """
+    detections = (
+        db.query(Detection)
+        .filter(Detection.device_id == site_id)
+        .order_by(Detection.timestamp.asc())
+        .all()
+    )
+    
+    if not detections:
+        return []
+        
+    unique_dates = sorted(list(set(d.timestamp.date() for d in detections)))
+    results = []
+    
+    for d_date in unique_dates:
+        window_start = d_date - timedelta(days=6)
+        window_end = d_date
+        
+        species_counts = {}
+        for det in detections:
+            det_date = det.timestamp.date()
+            if window_start <= det_date <= window_end:
+                species_counts[det.species] = species_counts.get(det.species, 0) + 1
+                
+        species_richness = len(species_counts)
+        total = sum(species_counts.values()) or 1
+        
+        shannon_index = 0.0
+        for count in species_counts.values():
+            p = count / total
+            if p > 0:
+                shannon_index -= p * math.log(p)
+        shannon_index = round(shannon_index, 4)
+        
+        results.append({
+            "date": str(d_date),
+            "shannon_index": shannon_index,
+            "species_richness": species_richness
+        })
+        
+    return results
+
