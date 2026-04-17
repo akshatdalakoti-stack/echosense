@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 
-from ..database import get_db, Device
+from ..database import get_db, Device, Detection
 
 router = APIRouter()
 
@@ -24,6 +24,12 @@ class TelemetryUpdate(BaseModel):
     temp_c: Optional[int] = None
 
 
+class TelemetryHistory(BaseModel):
+    timestamp: datetime
+    battery_pct: int
+    temp_c: Optional[int]
+
+
 class DeviceOut(BaseModel):
     id: str
     site_name: str
@@ -39,7 +45,7 @@ class DeviceOut(BaseModel):
 
 def _get_status(last_seen: datetime) -> str:
     """Determine device status based on last_seen timestamp."""
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     delta = now - last_seen
     if delta < timedelta(hours=1):
         return "online"
@@ -61,7 +67,7 @@ def register_or_update_device(device: DeviceCreate, db: Session = Depends(get_db
         existing.lat = device.lat
         existing.lng = device.lng
         existing.battery_pct = device.battery_pct
-        existing.last_seen = datetime.utcnow()
+        existing.last_seen = datetime.now(timezone.utc)
         db.commit()
         db.refresh(existing)
         return DeviceOut(
@@ -80,7 +86,7 @@ def register_or_update_device(device: DeviceCreate, db: Session = Depends(get_db
         lat=device.lat,
         lng=device.lng,
         battery_pct=device.battery_pct,
-        last_seen=datetime.utcnow(),
+        last_seen=datetime.now(timezone.utc),
     )
     db.add(new_device)
     db.commit()
@@ -124,7 +130,7 @@ def update_telemetry(device_id: str, telemetry: TelemetryUpdate, db: Session = D
 
     if telemetry.battery_pct is not None:
         device.battery_pct = telemetry.battery_pct
-    device.last_seen = datetime.utcnow()
+    device.last_seen = datetime.now(timezone.utc)
 
     db.commit()
     db.refresh(device)
@@ -137,3 +143,28 @@ def update_telemetry(device_id: str, telemetry: TelemetryUpdate, db: Session = D
         battery_pct=device.battery_pct,
         status=_get_status(device.last_seen),
     )
+
+
+@router.get("/api/devices/{device_id}/health", response_model=List[TelemetryHistory])
+def get_device_health(device_id: str, db: Session = Depends(get_db)):
+    """Get telemetry history for a device from detection records."""
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found")
+
+    detections = (
+        db.query(Detection)
+        .filter(Detection.device_id == device_id)
+        .order_by(Detection.timestamp.desc())
+        .limit(100)
+        .all()
+    )
+
+    return [
+        TelemetryHistory(
+            timestamp=d.timestamp,
+            battery_pct=d.battery_pct,
+            temp_c=d.temp_c,
+        )
+        for d in detections
+    ]
