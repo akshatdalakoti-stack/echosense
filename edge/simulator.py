@@ -42,6 +42,12 @@ try:
 except ImportError:
     MQTT_AVAILABLE = False
 
+try:
+    import aiocoap
+    COAP_AVAILABLE = True
+except ImportError:
+    COAP_AVAILABLE = False
+
 # Global Power Tracking (mA)
 # Assuming a standard 2000mAh battery (2000 * 3600 mA-seconds capacity)
 BATTERY_CAPACITY_MAS = 2000.0 * 3600.0
@@ -380,7 +386,8 @@ def send_detection(
     buffer: LocalBuffer,
     is_binary: bool = False,
     mqtt_client: Any = None,
-    mqtt_topic: str = "echosense/detections"
+    mqtt_topic: str = "echosense/detections",
+    coap_uri: str = None
 ) -> bool:
     try:
         # Publish via MQTT if client is available
@@ -391,6 +398,22 @@ def send_detection(
                 logger.info("✓ Published to MQTT: %s", mqtt_topic)
             except Exception as mqtt_exc:
                 logger.warning("✗ MQTT publish failed: %s", mqtt_exc)
+
+        # Send via CoAP if URI is available
+        if coap_uri and COAP_AVAILABLE:
+            try:
+                import asyncio
+                async def send_coap():
+                    context = await aiocoap.Context.create_client_context()
+                    payload_json = json.dumps(payload if not is_binary else {"binary": payload.hex()})
+                    request = aiocoap.Message(code=aiocoap.POST, payload=payload_json.encode())
+                    request.set_request_uri(coap_uri)
+                    response = await context.request(request).response
+                    logger.info("✓ Sent via CoAP: %s", coap_uri)
+                    return response
+                asyncio.run(send_coap())
+            except Exception as coap_exc:
+                logger.warning("✗ CoAP send failed: %s", coap_exc)
 
         if is_binary:
             resp = requests.post(
@@ -512,10 +535,10 @@ def process_wav_file(
         if low_bandwidth:
             payload = build_binary_payload(det, device_id)
             binary_url = server_url.replace("/api/detections", "/api/ingest/binary")
-            ok = send_detection(payload, binary_url, buffer, is_binary=True, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic)
+            ok = send_detection(payload, binary_url, buffer, is_binary=True, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic, coap_uri=coap_uri)
         else:
             payload = build_payload(det, wav_path, device_id)
-            ok = send_detection(payload, server_url, buffer, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic)
+            ok = send_detection(payload, server_url, buffer, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic, coap_uri=coap_uri)
             
         if ok:
             summary["sent"] += 1
@@ -555,6 +578,15 @@ def run_simulator(args: argparse.Namespace) -> None:
             mqtt_client.loop_start()
             logger.info("MQTT enabled: broker=%s:%d, topic=%s", args.mqtt_broker, args.mqtt_port, args.mqtt_topic)
 
+    # CoAP URI
+    coap_uri = None
+    if args.coap:
+        if not COAP_AVAILABLE:
+            logger.warning("CoAP requested but aiocoap not installed. Install with: pip install aiocoap")
+        else:
+            coap_uri = f"coap://{args.coap_host}:{args.coap_port}/api/detections"
+            logger.info("CoAP enabled: %s", coap_uri)
+
     logger.info("=" * 60)
     logger.info("Edge Simulator starting")
     logger.info("  Server          : %s", server_url)
@@ -564,6 +596,8 @@ def run_simulator(args: argparse.Namespace) -> None:
     logger.info("  Sleep           : %ds between loops", sleep_seconds)
     if args.mqtt:
         logger.info("  MQTT            : enabled (broker=%s:%d)", args.mqtt_broker, args.mqtt_port)
+    if args.coap:
+        logger.info("  CoAP            : enabled (%s)", coap_uri)
     logger.info("=" * 60)
 
     while True:
@@ -599,6 +633,7 @@ def run_simulator(args: argparse.Namespace) -> None:
                     demo=demo,
                     mqtt_client=mqtt_client,
                     mqtt_topic=args.mqtt_topic if args.mqtt else "echosense/detections",
+                    coap_uri=coap_uri,
                 )
                 total_sent += summary["sent"]
                 total_buffered += summary["buffered"]
@@ -732,6 +767,25 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="echosense/detections",
         metavar="TOPIC",
         help=("MQTT topic for detections"),
+    )
+    parser.add_argument(
+        "--coap",
+        action="store_true",
+        default=False,
+        help=("Enable CoAP transmission mode"),
+    )
+    parser.add_argument(
+        "--coap-host",
+        default="localhost",
+        metavar="HOST",
+        help=("CoAP server host"),
+    )
+    parser.add_argument(
+        "--coap-port",
+        type=int,
+        default=5683,
+        metavar="PORT",
+        help=("CoAP server port"),
     )
 
     parser.add_argument(
