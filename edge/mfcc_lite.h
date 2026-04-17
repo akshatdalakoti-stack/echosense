@@ -298,6 +298,50 @@ static void compute_mfcc(const int16_t* pcm, int n_samples, int sample_rate,
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+ *  DELTA AND DELTA-DELTA COEFFICIENTS
+ *
+ *  Delta (velocity):  delta[t] = (x[t+1] - x[t-1]) / 2
+ *  Delta-delta (acceleration): delta2[t] = (delta[t+1] - delta[t-1]) / 2
+ *
+ *  These capture temporal dynamics of spectral features, useful for
+ *  improved classification accuracy.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+static void compute_delta(const float* mfcc, float* delta, int n_frames, int n_mfcc) {
+    for (int t = 0; t < n_frames; t++) {
+        for (int c = 0; c < n_mfcc; c++) {
+            if (t == 0) {
+                /* First frame: use forward difference */
+                delta[t * n_mfcc + c] = mfcc[(t + 1) * n_mfcc + c] - mfcc[t * n_mfcc + c];
+            } else if (t == n_frames - 1) {
+                /* Last frame: use backward difference */
+                delta[t * n_mfcc + c] = mfcc[t * n_mfcc + c] - mfcc[(t - 1) * n_mfcc + c];
+            } else {
+                /* Middle frames: central difference */
+                delta[t * n_mfcc + c] = (mfcc[(t + 1) * n_mfcc + c] - mfcc[(t - 1) * n_mfcc + c]) / 2.0f;
+            }
+        }
+    }
+}
+
+static void compute_delta_delta(const float* mfcc, const float* delta, float* delta2, int n_frames, int n_mfcc) {
+    for (int t = 0; t < n_frames; t++) {
+        for (int c = 0; c < n_mfcc; c++) {
+            if (t == 0) {
+                /* First frame: use forward difference of delta */
+                delta2[t * n_mfcc + c] = delta[(t + 1) * n_mfcc + c] - delta[t * n_mfcc + c];
+            } else if (t == n_frames - 1) {
+                /* Last frame: use backward difference of delta */
+                delta2[t * n_mfcc + c] = delta[t * n_mfcc + c] - delta[(t - 1) * n_mfcc + c];
+            } else {
+                /* Middle frames: central difference of delta */
+                delta2[t * n_mfcc + c] = (delta[(t + 1) * n_mfcc + c] - delta[(t - 1) * n_mfcc + c]) / 2.0f;
+            }
+        }
+    }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
  *  DEBUG PRINTER
  *
  *  Prints the MFCC matrix over Serial in a tabular format.
