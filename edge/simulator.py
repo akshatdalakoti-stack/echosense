@@ -670,6 +670,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=False,
         help=("Enable Low-Bandwidth Mode (22-byte packing)"),
     )
+    parser.add_argument(
+        "--edge-inference",
+        action="store_true",
+        default=False,
+        help=("Enable edge inference mode (run classification locally on device)"),
+    )
 
     parser.add_argument(
         "--vad-aggressiveness",
