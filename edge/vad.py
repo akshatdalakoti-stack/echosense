@@ -47,7 +47,7 @@ def is_active(chunk: np.ndarray, sr: int, rms_min: float = -40.0, zcr_min: float
     zcr = _zcr(chunk)
     return rms >= rms_min and zcr_min <= zcr <= zcr_max
 
-def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_sec: float = 0.5) -> list[np.ndarray]:
+def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_sec: float = 0.5) -> tuple[list[np.ndarray], float]:
     if audio.ndim != 1:
         raise ValueError("audio must be 1D")
     if window_sec <= 0:
@@ -55,7 +55,7 @@ def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_se
     if hold_on_sec < 0:
         raise ValueError("hold_on_sec must be >= 0")
     if audio.size == 0:
-        return []
+        return [], 0.0
 
     window_samples = int(window_sec * sr)
     hold_on_samples = int(hold_on_sec * sr)
@@ -63,10 +63,16 @@ def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_se
     in_segment = False
     start_idx = 0
     consecutive_inactive = 0
+    total_windows = 0
+    inactive_windows = 0
 
     for i in range(0, len(audio), window_samples):
         chunk = audio[i:i+window_samples]
         active = is_active(chunk, sr)
+        total_windows += 1
+
+        if not active:
+            inactive_windows += 1
 
         if not in_segment:
             if active:
@@ -87,7 +93,10 @@ def filter_audio(audio: np.ndarray, sr: int, window_sec: float = 0.5, hold_on_se
     if in_segment:
         segments.append(audio[start_idx:])
 
-    return segments
+    # Calculate percentage discarded
+    percentage_discarded = (inactive_windows / total_windows * 100) if total_windows > 0 else 0.0
+
+    return segments, percentage_discarded
 
 
 SR = 16_000   # 16 kHz — standard for wildlife recorders
@@ -239,16 +248,19 @@ def _active_chunk(duration: float = 1.0) -> np.ndarray:
 
 def test_filter_audio_all_silence():
     audio = silence(5.0)
-    assert filter_audio(audio, SR) == []
+    segments, discarded = filter_audio(audio, SR)
+    assert segments == []
+    assert discarded == 100.0
 
 
 def test_filter_audio_single_active_segment():
     """One burst of activity → one segment returned."""
     audio = np.concatenate([silence(1.0), _active_chunk(1.0), silence(1.0)])
-    segs = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
+    segs, discarded = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
     assert len(segs) == 1
     # Segment must contain most of the active region
     assert segs[0].size >= int(0.5 * SR)
+    assert 0 < discarded < 100  # Some silence should be discarded
 
 
 def test_filter_audio_two_separate_bursts():
@@ -256,7 +268,7 @@ def test_filter_audio_two_separate_bursts():
     gap = silence(3.0)   # 3-second gap wider than hold_on
     burst = _active_chunk(1.0)
     audio = np.concatenate([burst, gap, burst])
-    segs = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=1.0)
+    segs, discarded = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=1.0)
     assert len(segs) == 2
 
 
@@ -265,12 +277,14 @@ def test_filter_audio_hold_on_bridges_gap():
     burst = _active_chunk(0.5)
     small_gap = silence(0.3)   # shorter than hold_on_sec=1.0
     audio = np.concatenate([burst, small_gap, burst])
-    segs = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=1.0)
+    segs, discarded = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=1.0)
     assert len(segs) == 1
 
 
 def test_filter_audio_empty_input():
-    assert filter_audio(np.array([], dtype=np.float32), SR) == []
+    segments, discarded = filter_audio(np.array([], dtype=np.float32), SR)
+    assert segments == []
+    assert discarded == 0.0
 
 
 def test_filter_audio_raises_on_2d():
@@ -300,15 +314,16 @@ def test_filter_audio_raises_negative_hold():
 def test_filter_audio_all_active():
     """Continuous activity → single segment covering the whole signal."""
     audio = _active_chunk(3.0)
-    segs = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
+    segs, discarded = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
     assert len(segs) == 1
     assert segs[0].size == audio.size
+    assert discarded == 0.0  # No audio should be discarded
 
 
 def test_filter_audio_segment_values_match_original():
     """Returned segments share memory with the original array (no copy)."""
     audio = np.concatenate([silence(0.5), _active_chunk(1.0), silence(0.5)])
-    segs = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
+    segs, discarded = filter_audio(audio, SR, window_sec=0.5, hold_on_sec=0.5)
     assert len(segs) >= 1
     # numpy slices share underlying memory with the source array
     assert np.shares_memory(segs[0], audio), (
