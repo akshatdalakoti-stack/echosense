@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List
 import math
 
-from ..database import get_db, Detection
+from ..database import get_db, Detection, DetectionHourly, DetectionDaily
 
 router = APIRouter()
 
@@ -65,28 +65,46 @@ def activity_curve(
     db: Session = Depends(get_db),
 ):
     """
-    Group detections by hour of day (0–23).
+    Group detections by hour of day (0–23) using hourly aggregates.
     Returns mean detections per hour and peak hour.
     """
-    query = db.query(Detection)
+    # Try to use hourly aggregates first (last 7 days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    query = db.query(DetectionHourly).filter(DetectionHourly.hour >= cutoff)
 
     if species:
-        query = query.filter(Detection.species == species)
+        query = query.filter(DetectionHourly.species == species)
     if device_id:
-        query = query.filter(Detection.device_id == device_id)
+        query = query.filter(DetectionHourly.device_id == device_id)
 
-    detections = query.all()
+    hourly_aggregates = query.all()
 
-    # Count detections per hour
-    hour_counts = [0] * 24
-    for det in detections:
-        hour_counts[det.timestamp.hour] += 1
+    if hourly_aggregates:
+        # Count detections per hour from aggregates
+        hour_counts = [0] * 24
+        for agg in hourly_aggregates:
+            hour_counts[agg.hour.hour] += agg.count
 
-    # Find number of unique days to compute mean
-    unique_days = len(set(det.timestamp.date() for det in detections)) or 1
-    mean_detections = [round(c / unique_days, 2) for c in hour_counts]
+        # Find number of unique days to compute mean
+        unique_days = len(set(agg.hour.date() for agg in hourly_aggregates)) or 1
+        mean_detections = [round(c / unique_days, 2) for c in hour_counts]
+    else:
+        # Fallback to raw detections if no aggregates
+        query = db.query(Detection)
+        if species:
+            query = query.filter(Detection.species == species)
+        if device_id:
+            query = query.filter(Detection.device_id == device_id)
+        detections = query.all()
 
-    peak_hour = mean_detections.index(max(mean_detections)) if detections else 0
+        hour_counts = [0] * 24
+        for det in detections:
+            hour_counts[det.timestamp.hour] += 1
+
+        unique_days = len(set(det.timestamp.date() for det in detections)) or 1
+        mean_detections = [round(c / unique_days, 2) for c in hour_counts]
+
+    peak_hour = mean_detections.index(max(mean_detections)) if any(mean_detections) else 0
 
     return ActivityCurveOut(
         species=species,
