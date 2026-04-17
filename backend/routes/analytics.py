@@ -41,6 +41,7 @@ class PhenologyOut(BaseModel):
     peak_count: int
     season_length_days: Optional[int]
     monthly_heatmap: List[float]
+    yearly_heatmap: List[dict]  # [{year: int, day_of_year_counts: List[int]}]
 
 
 class TimelineOut(BaseModel):
@@ -186,6 +187,22 @@ def get_phenology(
     max_month = max(monthly_counts) or 1
     monthly_heatmap = [round(c / max_month, 2) for c in monthly_counts]
 
+    # Year × day-of-year heatmap (multi-year phenology)
+    yearly_data = {}
+    for det in detections:
+        year = det.timestamp.year
+        day_of_year = det.timestamp.timetuple().tm_yday
+        if year not in yearly_data:
+            yearly_data[year] = [0] * 366  # 366 days to handle leap years
+        yearly_data[year][day_of_year] += 1
+
+    yearly_heatmap = []
+    for year in sorted(yearly_data.keys()):
+        yearly_heatmap.append({
+            "year": year,
+            "day_of_year_counts": yearly_data[year]
+        })
+
     # Peak 14-day window
     peak_start = None
     peak_count = 0
@@ -212,7 +229,8 @@ def get_phenology(
         peak_14_day_end=peak_start + timedelta(days=14) if peak_start else None,
         peak_count=peak_count,
         season_length_days=season_length_days,
-        monthly_heatmap=monthly_heatmap
+        monthly_heatmap=monthly_heatmap,
+        yearly_heatmap=yearly_heatmap
     )
 
 
