@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import sys
 import math
+import os
 import numpy as np
 
 # Allow running as a plain script from the repo root
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
-import math
-import numpy as np
+
+# Configurable VAD parameters (can be overridden via environment variables)
+ZCR_MIN_DEFAULT = float(os.environ.get("VAD_ZCR_MIN", "0.01"))
+ZCR_MAX_DEFAULT = float(os.environ.get("VAD_ZCR_MAX", "0.35"))
 
 def _rms_db(chunk: np.ndarray) -> float:
     if chunk.size == 0:
@@ -31,7 +34,11 @@ def _zcr(chunk: np.ndarray) -> float:
     crossings = np.sum(np.diff(np.signbit(chunk)))
     return float(crossings) / chunk.size
 
-def is_active(chunk: np.ndarray, sr: int, rms_min: float = -40.0, zcr_min: float = 0.01, zcr_max: float = 0.35) -> bool:
+def is_active(chunk: np.ndarray, sr: int, rms_min: float = -40.0, zcr_min: float = None, zcr_max: float = None) -> bool:
+    if zcr_min is None:
+        zcr_min = ZCR_MIN_DEFAULT
+    if zcr_max is None:
+        zcr_max = ZCR_MAX_DEFAULT
     if chunk.ndim != 1:
         raise ValueError("chunk must be 1D")
     if chunk.size == 0:
