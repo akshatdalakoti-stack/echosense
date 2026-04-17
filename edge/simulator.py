@@ -36,6 +36,12 @@ from typing import Any, Dict, List, Optional
 import requests
 import struct
 
+try:
+    import paho.mqtt.client as mqtt
+    MQTT_AVAILABLE = True
+except ImportError:
+    MQTT_AVAILABLE = False
+
 # Global Power Tracking (mA)
 # Assuming a standard 2000mAh battery (2000 * 3600 mA-seconds capacity)
 BATTERY_CAPACITY_MAS = 2000.0 * 3600.0
@@ -372,9 +378,20 @@ def send_detection(
     payload: Any,
     server_url: str,
     buffer: LocalBuffer,
-    is_binary: bool = False
+    is_binary: bool = False,
+    mqtt_client: Any = None,
+    mqtt_topic: str = "echosense/detections"
 ) -> bool:
     try:
+        # Publish via MQTT if client is available
+        if mqtt_client and MQTT_AVAILABLE:
+            try:
+                payload_json = json.dumps(payload if not is_binary else {"binary": payload.hex()})
+                mqtt_client.publish(mqtt_topic, payload_json)
+                logger.info("✓ Published to MQTT: %s", mqtt_topic)
+            except Exception as mqtt_exc:
+                logger.warning("✗ MQTT publish failed: %s", mqtt_exc)
+
         if is_binary:
             resp = requests.post(
                 server_url,
@@ -495,10 +512,10 @@ def process_wav_file(
         if low_bandwidth:
             payload = build_binary_payload(det, device_id)
             binary_url = server_url.replace("/api/detections", "/api/ingest/binary")
-            ok = send_detection(payload, binary_url, buffer, is_binary=True)
+            ok = send_detection(payload, binary_url, buffer, is_binary=True, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic)
         else:
             payload = build_payload(det, wav_path, device_id)
-            ok = send_detection(payload, server_url, buffer)
+            ok = send_detection(payload, server_url, buffer, mqtt_client=mqtt_client, mqtt_topic=mqtt_topic)
             
         if ok:
             summary["sent"] += 1
@@ -527,6 +544,17 @@ def run_simulator(args: argparse.Namespace) -> None:
     demo: bool = args.demo
     sleep_seconds: int = args.sleep
 
+    # MQTT client initialization
+    mqtt_client = None
+    if args.mqtt:
+        if not MQTT_AVAILABLE:
+            logger.warning("MQTT requested but paho-mqtt not installed. Install with: pip install paho-mqtt")
+        else:
+            mqtt_client = mqtt.Client()
+            mqtt_client.connect(args.mqtt_broker, args.mqtt_port, 60)
+            mqtt_client.loop_start()
+            logger.info("MQTT enabled: broker=%s:%d, topic=%s", args.mqtt_broker, args.mqtt_port, args.mqtt_topic)
+
     logger.info("=" * 60)
     logger.info("Edge Simulator starting")
     logger.info("  Server          : %s", server_url)
@@ -534,6 +562,8 @@ def run_simulator(args: argparse.Namespace) -> None:
     logger.info("  Device ID       : %s", device_id)
     logger.info("  Demo mode       : %s", demo)
     logger.info("  Sleep           : %ds between loops", sleep_seconds)
+    if args.mqtt:
+        logger.info("  MQTT            : enabled (broker=%s:%d)", args.mqtt_broker, args.mqtt_port)
     logger.info("=" * 60)
 
     while True:
@@ -567,6 +597,8 @@ def run_simulator(args: argparse.Namespace) -> None:
                     confidence_threshold=confidence_threshold,
                     device_id=device_id,
                     demo=demo,
+                    mqtt_client=mqtt_client,
+                    mqtt_topic=args.mqtt_topic if args.mqtt else "echosense/detections",
                 )
                 total_sent += summary["sent"]
                 total_buffered += summary["buffered"]
@@ -675,6 +707,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help=("Enable edge inference mode (run classification locally on device)"),
+    )
+    parser.add_argument(
+        "--mqtt",
+        action="store_true",
+        default=False,
+        help=("Enable MQTT transmission mode"),
+    )
+    parser.add_argument(
+        "--mqtt-broker",
+        default="localhost",
+        metavar="HOST",
+        help=("MQTT broker host"),
+    )
+    parser.add_argument(
+        "--mqtt-port",
+        type=int,
+        default=1883,
+        metavar="PORT",
+        help=("MQTT broker port"),
+    )
+    parser.add_argument(
+        "--mqtt-topic",
+        default="echosense/detections",
+        metavar="TOPIC",
+        help=("MQTT topic for detections"),
     )
 
     parser.add_argument(
