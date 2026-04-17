@@ -28,6 +28,7 @@ class TopSpecies(BaseModel):
 class DiversityOut(BaseModel):
     species_richness: int
     shannon_index: float
+    simpson_index: float
     top_species: List[TopSpecies]
 
 
@@ -104,7 +105,7 @@ def diversity(
     - shannon_index: Shannon diversity index
     - top_species: top 5 species by detection count
     """
-    cutoff = datetime.utcnow() - timedelta(days=30)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
 
     query = db.query(Detection).filter(Detection.timestamp >= cutoff)
     if device_id:
@@ -128,6 +129,13 @@ def diversity(
             shannon_index -= p * math.log(p)
     shannon_index = round(shannon_index, 4)
 
+    # Simpson's index: D = 1 - Σ(pi²)
+    simpson_sum = 0.0
+    for count in species_counts.values():
+        p = count / total
+        simpson_sum += p * p
+    simpson_index = round(1 - simpson_sum, 4)
+
     # Top 5 species
     sorted_species = sorted(species_counts.items(), key=lambda x: x[1], reverse=True)[:5]
     top_species = [TopSpecies(species=s, count=c) for s, c in sorted_species]
@@ -135,6 +143,7 @@ def diversity(
     return DiversityOut(
         species_richness=species_richness,
         shannon_index=shannon_index,
+        simpson_index=simpson_index,
         top_species=top_species,
     )
 
