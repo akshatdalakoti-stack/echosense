@@ -1,9 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .database import engine, Base
+from .database import engine, Base, SessionLocal
 from .routes import detections, devices, analytics
+from .logic.aggregates import refresh_all_aggregates
 from fastapi.staticfiles import StaticFiles
 import os
+import asyncio
+from datetime import datetime
 
 app = FastAPI(title="EchoSense API")
 
@@ -16,11 +19,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Create the database tables on startup
-@app.on_event("startup")
-def startup_event():
-    Base.metadata.create_all(bind=engine)
-
 app.include_router(detections.router)
 app.include_router(devices.router)
 app.include_router(analytics.router)
@@ -28,6 +26,39 @@ app.include_router(analytics.router)
 dashboard_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
 if os.path.exists(dashboard_path):
     app.mount("/dashboard", StaticFiles(directory=dashboard_path, html=True), name="dashboard")
+
+
+@app.on_event("startup")
+def startup_event():
+    """Create database tables and refresh aggregates on startup."""
+    Base.metadata.create_all(bind=engine)
+    # Initial aggregate refresh
+    db = SessionLocal()
+    try:
+        refresh_all_aggregates(db)
+    finally:
+        db.close()
+
+
+async def aggregate_refresh_task():
+    """Background task to refresh aggregates every hour."""
+    while True:
+        await asyncio.sleep(3600)  # Sleep for 1 hour
+        db = SessionLocal()
+        try:
+            refresh_all_aggregates(db)
+            print(f"[{datetime.utcnow()}] Aggregates refreshed")
+        except Exception as e:
+            print(f"[{datetime.utcnow()}] Aggregate refresh failed: {e}")
+        finally:
+            db.close()
+
+
+@app.on_event("startup")
+def start_background_tasks():
+    """Start background tasks on startup."""
+    asyncio.create_task(aggregate_refresh_task())
+
 
 @app.get("/")
 def read_root():
