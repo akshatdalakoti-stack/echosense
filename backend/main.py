@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, Base, SessionLocal
-from .routes import detections, devices, analytics
+from .routes import detections, devices, analytics, transmission
 from .logic.aggregates import refresh_all_aggregates
 from fastapi.staticfiles import StaticFiles
 import os
@@ -22,6 +22,7 @@ app.add_middleware(
 app.include_router(detections.router)
 app.include_router(devices.router)
 app.include_router(analytics.router)
+app.include_router(transmission.router)
 # Serve the dashboard static files
 dashboard_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
 if os.path.exists(dashboard_path):
