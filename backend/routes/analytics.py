@@ -42,6 +42,7 @@ class PhenologyOut(BaseModel):
     season_length_days: Optional[int]
     monthly_heatmap: List[float]
     yearly_heatmap: List[dict]  # [{year: int, day_of_year_counts: List[int]}]
+    yearly_trends: List[dict]  # [{year: int, first_seen: date, last_seen: date}]
 
 
 class TimelineOut(BaseModel):
@@ -203,6 +204,26 @@ def get_phenology(
             "day_of_year_counts": yearly_data[year]
         })
 
+    # Multi-year trend tracking (first/last detection per year)
+    yearly_first_last = {}
+    for det in detections:
+        year = det.timestamp.year
+        if year not in yearly_first_last:
+            yearly_first_last[year] = {"first": det.timestamp.date(), "last": det.timestamp.date()}
+        else:
+            if det.timestamp.date() < yearly_first_last[year]["first"]:
+                yearly_first_last[year]["first"] = det.timestamp.date()
+            if det.timestamp.date() > yearly_first_last[year]["last"]:
+                yearly_first_last[year]["last"] = det.timestamp.date()
+
+    yearly_trends = []
+    for year in sorted(yearly_first_last.keys()):
+        yearly_trends.append({
+            "year": year,
+            "first_seen": yearly_first_last[year]["first"],
+            "last_seen": yearly_first_last[year]["last"]
+        })
+
     # Peak 14-day window
     peak_start = None
     peak_count = 0
@@ -230,7 +251,8 @@ def get_phenology(
         peak_count=peak_count,
         season_length_days=season_length_days,
         monthly_heatmap=monthly_heatmap,
-        yearly_heatmap=yearly_heatmap
+        yearly_heatmap=yearly_heatmap,
+        yearly_trends=yearly_trends
     )
 
 
