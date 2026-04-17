@@ -4,6 +4,7 @@ from .database import engine, Base, SessionLocal
 from .routes import detections, devices, analytics, transmission, processing
 from .logic.aggregates import refresh_all_aggregates
 from .logic.mqtt_subscriber import start_mqtt_subscriber
+from .logic.coap_server import start_coap_server
 from fastapi.staticfiles import StaticFiles
 import os
 import asyncio
@@ -53,6 +54,18 @@ def startup_event():
         )
     except Exception as e:
         print(f"Failed to start MQTT subscriber: {e}")
+    
+    # Start CoAP server (async, needs to be started in background task)
+    async def start_coap_async():
+        try:
+            await start_coap_server(
+                host=os.environ.get("COAP_HOST", "0.0.0.0"),
+                port=int(os.environ.get("COAP_PORT", "5683"))
+            )
+        except Exception as e:
+            print(f"Failed to start CoAP server: {e}")
+    
+    asyncio.create_task(start_coap_async())
 
 
 async def aggregate_refresh_task():

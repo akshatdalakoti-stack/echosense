@@ -7,3 +7,4 @@ python-multipart==0.0.7
 numpy>=1.26.0
 pandas==2.2.3
 paho-mqtt>=1.6.0
+aiocoap>=0.4.7
