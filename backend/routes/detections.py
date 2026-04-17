@@ -1,15 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, validator
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from collections import defaultdict
 import csv
 import io
 import logging
+import threading
 
 from ..database import get_db, Detection, Device
 from ..logic.binary_parser import parse_binary_payload
@@ -18,6 +19,7 @@ router = APIRouter()
 
 # Global rate limiting cache: device_id -> list of timestamps
 rate_limit_store = defaultdict(list)
+rate_limit_lock = threading.Lock()
 
 
 # ── Pydantic Schemas ────────────────────────────────────────────
@@ -32,7 +34,8 @@ class DetectionCreate(BaseModel):
     battery_pct: int
     temp_c: int
 
-    @validator("confidence")
+    @field_validator("confidence")
+    @classmethod
     def confidence_must_be_valid(cls, v):
         if v < 0.3:
             raise ValueError("confidence must be >= 0.3")
@@ -69,7 +72,7 @@ def create_detections(detections: List[DetectionCreate], db: Session = Depends(g
     - Checks for duplicate (device_id + timestamp + species) before inserting
     - Applies rate limiting and bounds checking
     """
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     window_start = now - timedelta(minutes=60)
     
     device_counts = defaultdict(int)
@@ -142,7 +145,7 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
     device_id = data["device_id"]
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     window_start = now - timedelta(minutes=60)
     
     rate_limit_store[device_id] = [t for t in rate_limit_store[device_id] if t > window_start]
@@ -156,7 +159,7 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
         if abs(data["latitude"] - device.lat) > 0.1 or abs(data["longitude"] - device.lng) > 0.1:
             raise HTTPException(status_code=400, detail="coordinates out of bounds for device")
             
-        device.last_seen = datetime.utcnow()
+        device.last_seen = datetime.now(timezone.utc)
         if data.get("battery_pct") is not None:
             device.battery_pct = data["battery_pct"]
     else:
@@ -167,7 +170,7 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
             lat=data.get("latitude", 0.0),
             lng=data.get("longitude", 0.0),
             battery_pct=data.get("battery_pct", 100),
-            last_seen=datetime.utcnow(),
+            last_seen=datetime.now(timezone.utc),
         )
         db.add(device)
     db.commit()
@@ -199,7 +202,8 @@ async def ingest_binary(request: Request, db: Session = Depends(get_db)):
         db.rollback()
         return {"status": "ok", "message": "duplicate ignored"}
 
-    rate_limit_store[device_id].append(now)
+    with rate_limit_lock:
+        rate_limit_store[device_id].append(now)
 
     return {"status": "ok", "message": "ingested"}
 
@@ -231,7 +235,7 @@ def get_today_detections_count(db: Session = Depends(get_db)):
     """
     Returns the total count of detections for the current day.
     """
-    today = datetime.utcnow().date()
+    today = datetime.now(timezone.utc).date()
     start_of_today = datetime(today.year, today.month, today.day)
     count = db.query(func.count(Detection.id)).filter(Detection.timestamp >= start_of_today).scalar()
     return {"count": count}
@@ -249,6 +253,26 @@ def get_species(db: Session = Depends(get_db)):
         .all()
     )
     return [SpeciesCount(species=row[0], count=row[1]) for row in results]
+
+
+@router.post("/api/clips")
+async def upload_clip(file: UploadFile, db: Session = Depends(get_db)):
+    """
+    Upload an audio clip associated with a detection.
+    Stores the clip and returns its URL.
+    """
+    # Validate file type
+    if not file.filename.endswith(('.wav', '.mp3', '.ogg')):
+        raise HTTPException(status_code=400, detail="Only audio files (wav, mp3, ogg) are supported")
+    
+    # In a real implementation, this would store the file and return a URL
+    # For now, just return success with file info
+    return {
+        "filename": file.filename,
+        "content_type": file.content_type,
+        "status": "uploaded",
+        "message": "Clip upload endpoint placeholder - actual storage not implemented"
+    }
 
 
 @router.get("/api/export")
