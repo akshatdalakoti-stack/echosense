@@ -569,6 +569,7 @@ def run_simulator(args: argparse.Namespace) -> None:
 
     # MQTT client initialization
     mqtt_client = None
+    mqtt_topic = "echosense/detections"
     if args.mqtt:
         if not MQTT_AVAILABLE:
             logger.warning("MQTT requested but paho-mqtt not installed. Install with: pip install paho-mqtt")
@@ -576,7 +577,26 @@ def run_simulator(args: argparse.Namespace) -> None:
             mqtt_client = mqtt.Client()
             mqtt_client.connect(args.mqtt_broker, args.mqtt_port, 60)
             mqtt_client.loop_start()
-            logger.info("MQTT enabled: broker=%s:%d, topic=%s", args.mqtt_broker, args.mqtt_port, args.mqtt_topic)
+            mqtt_topic = args.mqtt_topic
+            logger.info("MQTT enabled: broker=%s:%d, topic=%s", args.mqtt_broker, args.mqtt_port, mqtt_topic)
+
+    # TTN integration (uses MQTT)
+    if args.ttn:
+        if not MQTT_AVAILABLE:
+            logger.warning("TTN requested but paho-mqtt not installed. Install with: pip install paho-mqtt")
+        elif not args.ttn_app_id or not args.ttn_access_key:
+            logger.warning("TTN requested but --ttn-app-id and --ttn-access-key are required")
+        else:
+            # TTN MQTT broker format: <region>.thethings.network
+            ttn_broker = f"{args.ttn_region}.thethings.network"
+            ttn_port = 1883
+            ttn_topic = f"v3/{args.ttn_app_id}@{args.ttn_region}/devices/+/up"
+            mqtt_client = mqtt.Client()
+            mqtt_client.username_pw_set(args.ttn_app_id, args.ttn_access_key)
+            mqtt_client.connect(ttn_broker, ttn_port, 60)
+            mqtt_client.loop_start()
+            mqtt_topic = ttn_topic
+            logger.info("TTN enabled: region=%s, app_id=%s, topic=%s", args.ttn_region, args.ttn_app_id, ttn_topic)
 
     # CoAP URI
     coap_uri = None
@@ -632,7 +652,7 @@ def run_simulator(args: argparse.Namespace) -> None:
                     device_id=device_id,
                     demo=demo,
                     mqtt_client=mqtt_client,
-                    mqtt_topic=args.mqtt_topic if args.mqtt else "echosense/detections",
+                    mqtt_topic=mqtt_topic,
                     coap_uri=coap_uri,
                 )
                 total_sent += summary["sent"]
@@ -786,6 +806,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=5683,
         metavar="PORT",
         help=("CoAP server port"),
+    )
+    parser.add_argument(
+        "--ttn",
+        action="store_true",
+        default=False,
+        help=("Enable LoRaWAN TTN integration"),
+    )
+    parser.add_argument(
+        "--ttn-app-id",
+        metavar="APP_ID",
+        help=("TTN Application ID"),
+    )
+    parser.add_argument(
+        "--ttn-access-key",
+        metavar="ACCESS_KEY",
+        help=("TTN Access Key"),
+    )
+    parser.add_argument(
+        "--ttn-region",
+        default="eu1",
+        metavar="REGION",
+        help=("TTN region (e.g., eu1, us1, au1)"),
     )
 
     parser.add_argument(
