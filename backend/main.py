@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, Base, SessionLocal
 from .routes import detections, devices, analytics, transmission, processing
 from .logic.aggregates import refresh_all_aggregates
+from .logic.mqtt_subscriber import start_mqtt_subscriber
 from fastapi.staticfiles import StaticFiles
 import os
 import asyncio
@@ -32,7 +33,7 @@ if os.path.exists(dashboard_path):
 
 @app.on_event("startup")
 def startup_event():
-    """Create database tables and refresh aggregates on startup."""
+    """Create database tables, refresh aggregates, and start MQTT subscriber."""
     Base.metadata.create_all(bind=engine)
     # Initial aggregate refresh
     db = SessionLocal()
@@ -40,6 +41,18 @@ def startup_event():
         refresh_all_aggregates(db)
     finally:
         db.close()
+    
+    # Start MQTT subscriber
+    try:
+        start_mqtt_subscriber(
+            broker=os.environ.get("MQTT_BROKER", "localhost"),
+            port=int(os.environ.get("MQTT_PORT", "1883")),
+            topic=os.environ.get("MQTT_TOPIC", "echosense/detections"),
+            username=os.environ.get("MQTT_USERNAME"),
+            password=os.environ.get("MQTT_PASSWORD")
+        )
+    except Exception as e:
+        print(f"Failed to start MQTT subscriber: {e}")
 
 
 async def aggregate_refresh_task():
