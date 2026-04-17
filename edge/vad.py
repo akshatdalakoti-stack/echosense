@@ -34,6 +34,16 @@ def _zcr(chunk: np.ndarray) -> float:
     crossings = np.sum(np.diff(np.signbit(chunk)))
     return float(crossings) / chunk.size
 
+
+def pre_emphasis(audio: np.ndarray, coeff: float = 0.97) -> np.ndarray:
+    """Apply pre-emphasis filter: y[n] = x[n] - coeff * x[n-1]"""
+    if audio.size == 0:
+        return audio
+    result = np.empty_like(audio)
+    result[0] = audio[0]  # First sample stays the same
+    result[1:] = audio[1:] - coeff * audio[:-1]
+    return result
+
 def is_active(chunk: np.ndarray, sr: int, rms_min: float = -40.0, zcr_min: float = None, zcr_max: float = None) -> bool:
     if zcr_min is None:
         zcr_min = ZCR_MIN_DEFAULT
@@ -182,6 +192,30 @@ def test_zcr_zeros_treated_as_nonnegative():
     """Zeros should not create spurious crossings."""
     chunk = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
     assert _zcr(chunk) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# pre_emphasis
+# ---------------------------------------------------------------------------
+
+def test_pre_emphasis_empty():
+    assert np.array_equal(pre_emphasis(np.array([], dtype=np.float32)), np.array([], dtype=np.float32))
+
+
+def test_pre_emphasis_single_sample():
+    """Single sample should remain unchanged."""
+    chunk = np.array([0.5], dtype=np.float32)
+    result = pre_emphasis(chunk)
+    assert result[0] == chunk[0]
+
+
+def test_pre_emphasis_boosts_high_freq():
+    """Pre-emphasis should boost high-frequency components."""
+    # Create a signal with high-frequency changes
+    chunk = np.array([0.5, -0.5, 0.5, -0.5], dtype=np.float32)
+    result = pre_emphasis(chunk, coeff=0.97)
+    # High-frequency changes should be amplified
+    assert abs(result[1]) > abs(chunk[1])
 
 
 # ---------------------------------------------------------------------------
