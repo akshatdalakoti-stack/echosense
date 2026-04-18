@@ -17,6 +17,8 @@ class Detection(Base):
     battery_pct = Column(Integer)
     temp_c = Column(Integer)
     hop_count = Column(Integer, default=0)  # Number of hops in mesh network
+    gateway_id = Column(String, index=True)  # Gateway that forwarded this detection
+    cluster_id = Column(String, index=True)  # Cluster this detection belongs to
 
     __table_args__ = (
         UniqueConstraint('device_id', 'timestamp', 'species', name='uix_detection'),
