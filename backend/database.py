@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from .models import Base, Detection, Device, DetectionHourly, DetectionDaily, DetectionWeekly, DetectionMonthly
 
@@ -17,8 +17,8 @@ engine = create_engine(
 
 # Enable WAL mode for better concurrency
 with engine.connect() as conn:
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute(text("PRAGMA journal_mode=WAL"))
+    conn.execute(text("PRAGMA synchronous=NORMAL"))
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

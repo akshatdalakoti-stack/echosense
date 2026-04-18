@@ -6,7 +6,7 @@ Functions to populate and refresh materialized aggregate tables
 """
 
 from datetime import datetime, timedelta
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from ..database import Detection, DetectionHourly, DetectionDaily, DetectionWeekly, DetectionMonthly
 
@@ -21,14 +21,14 @@ def refresh_hourly_aggregates(db: Session, hours: int = 24):
     # Group detections by hour, device_id, and species
     results = (
         db.query(
-            func.date_trunc('hour', Detection.timestamp).label('hour'),
+            func.strftime('%Y-%m-%d %H:00:00', Detection.timestamp).label('hour'),
             Detection.device_id,
             Detection.species,
             func.count(Detection.id).label('count')
         )
         .filter(Detection.timestamp >= cutoff)
         .group_by(
-            func.date_trunc('hour', Detection.timestamp),
+            func.strftime('%Y-%m-%d %H:00:00', Detection.timestamp),
             Detection.device_id,
             Detection.species
         )
@@ -106,14 +106,14 @@ def refresh_weekly_aggregates(db: Session, weeks: int = 104):
     
     results = (
         db.query(
-            func.date_trunc('week', Detection.timestamp).label('week_start'),
+            func.strftime('%Y-%W', Detection.timestamp).label('week_start'),
             Detection.device_id,
             Detection.species,
             func.count(Detection.id).label('count')
         )
         .filter(Detection.timestamp >= cutoff)
         .group_by(
-            func.date_trunc('week', Detection.timestamp),
+            func.strftime('%Y-%W', Detection.timestamp),
             Detection.device_id,
             Detection.species
         )
@@ -148,14 +148,14 @@ def refresh_monthly_aggregates(db: Session, months: int = 36):
     
     results = (
         db.query(
-            func.date_trunc('month', Detection.timestamp).label('month'),
+            func.strftime('%Y-%m-01', Detection.timestamp).label('month'),
             Detection.device_id,
             Detection.species,
             func.count(Detection.id).label('count')
         )
         .filter(Detection.timestamp >= cutoff)
         .group_by(
-            func.date_trunc('month', Detection.timestamp),
+            func.strftime('%Y-%m-01', Detection.timestamp),
             Detection.device_id,
             Detection.species
         )

@@ -3,7 +3,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, field_validator
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from collections import defaultdict
@@ -276,7 +276,7 @@ async def upload_clip(file: UploadFile, db: Session = Depends(get_db)):
 
 
 @router.get("/api/export")
-def export_detections(format: str = Query(..., regex="^(csv|geojson)$"), db: Session = Depends(get_db)):
+def export_detections(format: str = Query(..., pattern="^(csv|geojson)$"), db: Session = Depends(get_db)):
     """
     Exports all detections in CSV or GeoJSON format.
     """
