@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .database import engine, Base, SessionLocal
-from .routes import detections, devices, analytics, transmission, processing, mesh, gateway, clusters
+from .routes import detections, devices, analytics, transmission, processing, mesh, gateway, clusters, metrics
 from .logic.aggregates import refresh_all_aggregates
 from .logic.mqtt_subscriber import start_mqtt_subscriber
 from .logic.coap_server import start_coap_server
@@ -29,6 +29,7 @@ app.include_router(processing.router)
 app.include_router(mesh.router)
 app.include_router(gateway.router)
 app.include_router(clusters.router)
+app.include_router(metrics.router)
 # Serve the dashboard static files
 dashboard_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "dashboard")
 if os.path.exists(dashboard_path):
