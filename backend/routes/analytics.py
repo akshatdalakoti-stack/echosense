@@ -68,8 +68,8 @@ def activity_curve(
     Group detections by hour of day (0–23) using hourly aggregates.
     Returns mean detections per hour and peak hour.
     """
-    # Try to use hourly aggregates first (last 7 days)
-    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    # Try to use hourly aggregates first (last 6 hours for dynamic demo mode)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
     query = db.query(DetectionHourly).filter(DetectionHourly.hour >= cutoff)
 
     if species:
@@ -120,12 +120,12 @@ def diversity(
     db: Session = Depends(get_db),
 ):
     """
-    Compute biodiversity metrics over last 30 days.
+    Compute biodiversity metrics over last 6 hours.
     - species_richness: number of unique species
     - shannon_index: Shannon diversity index
     - top_species: top 5 species by detection count
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=6)
 
     query = db.query(Detection).filter(Detection.timestamp >= cutoff)
     if device_id:

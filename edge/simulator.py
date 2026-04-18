@@ -53,6 +53,11 @@ except ImportError:
 BATTERY_CAPACITY_MAS = 2000.0 * 3600.0
 battery_mas = BATTERY_CAPACITY_MAS
 
+# Demo Mode Time Acceleration
+# 1 hour in simulation = 5 seconds in real life (720x speed)
+_demo_simulation_time = int(time.time())
+_demo_time_acceleration_enabled = False
+
 def consume_power(rate_ma: float, duration_sec: float):
     global battery_mas
     battery_mas -= rate_ma * duration_sec
@@ -142,6 +147,38 @@ _DEMO_SPECIES: List[str] = [
     "Niltava sundara",            # Rufous-bellied Niltava
     "Ficedula superciliaris",     # Ultramarine Flycatcher
 ]
+
+# Weighted species distribution for realistic simulation
+# Higher weight = more common, lower weight = rarer
+_DEMO_SPECIES_WEIGHTS: Dict[str, float] = {
+    # Common birds (high weight)
+    "Pycnonotus leucogenys": 15.0,      # Himalayan Bulbul
+    "Spilopelia chinensis": 12.0,       # Spotted Dove
+    "Streptopelia orientalis": 10.0,    # Oriental Turtle Dove
+    "Urocissa erythroryncha": 8.0,     # Red-billed Blue Magpie
+    "Myophonus caeruleus": 7.0,        # Blue Whistling Thrush
+    
+    # Uncommon birds (medium weight)
+    "Eumyias thalassinus": 5.0,        # Verditer Flycatcher
+    "Turdus boulboul": 4.5,            # Grey-winged Blackbird
+    "Phoenicurus leucocephalus": 4.0,  # White-capped Water Redstart
+    "Phoenicurus fuliginosus": 3.5,    # Plumbeous Water Redstart
+    "Garrulax albogularis": 3.0,       # White-throated Laughingthrush
+    "Carpodacus erythrinus": 2.5,      # Common Rosefinch
+    
+    # Rare birds (low weight)
+    "Heterophasia capistrata": 1.5,    # Rufous Sibia
+    "Phylloscopus xanthoschistos": 1.2,# Grey-hooded Warbler
+    "Yuhina gularis": 1.0,             # Stripe-throated Yuhina
+    "Lophura leucomelanos": 0.8,       # Kalij Pheasant
+    
+    # Very rare birds (very low weight)
+    "Spilornis cheela": 0.5,           # Crested Serpent Eagle
+    "Dendrocoptes auriceps": 0.4,      # Brown-fronted Woodpecker
+    "Nucifraga caryocatactes": 0.3,   # Himalayan Nutcracker
+    "Niltava sundara": 0.2,            # Rufous-bellied Niltava
+    "Ficedula superciliaris": 0.1,     # Ultramarine Flycatcher
+}
 
 # ---------------------------------------------------------------------------
 # VAD helper
@@ -281,22 +318,55 @@ def run_birdnet(wav_path: Path) -> List[Dict[str, Any]]:
 
 def generate_fake_detections(wav_path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """
-    Return 1–4 randomly generated detections for demo / testing purposes.
+    Return 0–2 randomly generated detections for demo / testing purposes.
 
-    Detections have a uniform confidence distribution between 0.50 and 1.0.
+    Uses weighted species distribution for realistic simulation (rare birds appear rarely).
+    Confidence varies based on species rarity (rare birds have lower confidence).
     """
-    n = random.randint(1, 4)
+    # 30% chance of no detections (silence), 40% chance of 1 detection, 30% chance of 2 detections
+    n = random.choices([0, 1, 2], weights=[0.3, 0.4, 0.3])[0]
+    
+    if n == 0:
+        return []
+    
     filename = wav_path.name if wav_path else "demo_audio.wav"
     detections = []
     t = 0.0
+    
     for _ in range(n):
         start = round(t, 2)
         end = round(start + 3.0, 2)
         t = end + random.uniform(0.5, 2.0)
+        
+        # Weighted random species selection
+        species = random.choices(
+            _DEMO_SPECIES, 
+            weights=[_DEMO_SPECIES_WEIGHTS[s] for s in _DEMO_SPECIES]
+        )[0]
+        
+        # Confidence varies based on species rarity (rarer birds have lower confidence)
+        weight = _DEMO_SPECIES_WEIGHTS[species]
+        # Normalize weight to 0-1 range for confidence calculation
+        max_weight = max(_DEMO_SPECIES_WEIGHTS.values())
+        min_weight = min(_DEMO_SPECIES_WEIGHTS.values())
+        normalized_weight = (weight - min_weight) / (max_weight - min_weight)
+        # Rarer birds (lower weight) have lower confidence range
+        if normalized_weight > 0.7:
+            # Common birds: high confidence
+            conf_min, conf_max = 0.75, 1.0
+        elif normalized_weight > 0.3:
+            # Uncommon birds: medium confidence
+            conf_min, conf_max = 0.65, 0.90
+        else:
+            # Rare birds: lower confidence
+            conf_min, conf_max = 0.55, 0.80
+        
+        confidence = round(random.uniform(conf_min, conf_max), 4)
+        
         detections.append({
-            "species": random.choice(_DEMO_SPECIES),
+            "species": species,
             "common_name": "Demo Bird",
-            "confidence": round(random.uniform(0.65, 1.0), 4),
+            "confidence": confidence,
             "start_time": start,
             "end_time": end,
             "source_file": filename,
@@ -315,9 +385,16 @@ def build_payload(
     device_id: str,
 ) -> Dict[str, Any]:
     """Enrich a raw BirdNET detection dict with metadata before sending."""
+    # Use simulation time if demo acceleration is enabled
+    global _demo_simulation_time, _demo_time_acceleration_enabled
+    if _demo_time_acceleration_enabled:
+        timestamp = datetime.fromtimestamp(_demo_simulation_time, tz=timezone.utc).isoformat()
+    else:
+        timestamp = datetime.now(tz=timezone.utc).isoformat()
+    
     return {
         "device_id": device_id,
-        "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        "timestamp": timestamp,
         "audio_file": wav_path.name if wav_path else "demo",
         "species": detection.get("species", "Unknown"),
         "common_name": detection.get("common_name", "Unknown"),
@@ -361,7 +438,12 @@ def build_binary_payload(
     from datetime import datetime
     
     dev_id_bytes = device_id.encode('utf-8')[:4].ljust(4, b'\x00')
-    ts = int(time.time())
+    # Use simulation time if demo acceleration is enabled
+    global _demo_simulation_time, _demo_time_acceleration_enabled
+    if _demo_time_acceleration_enabled:
+        ts = _demo_simulation_time
+    else:
+        ts = int(time.time())
     sp_name = detection.get("species", "Unknown")
     species_idx = SPECIES_LOOKUP_REV.get(sp_name, 999) # fallback
     conf = int(detection.get("confidence", 0.0) * 100)
@@ -623,12 +705,20 @@ def run_simulator(args: argparse.Namespace) -> None:
         logger.info("  CoAP            : enabled (%s)", coap_uri)
     logger.info("=" * 60)
 
+    # Enable demo time acceleration if in demo mode
+    global _demo_time_acceleration_enabled, _demo_simulation_time
+    if demo:
+        _demo_time_acceleration_enabled = True
+        logger.info("  Time acceleration: 1 hour = 5 seconds (720x speed)")
+
     while True:
         loop_start = time.monotonic()
 
         if demo:
             # In demo mode produce a batch of fake files to simulate activity
-            demo_files = [Path(f"demo_{i:03d}.wav") for i in range(1, 4)]
+            # Randomly choose 1-2 files to slow down data accumulation
+            num_files = random.randint(1, 2)
+            demo_files = [Path(f"demo_{i:03d}.wav") for i in range(1, num_files + 1)]
             wav_files = demo_files
             logger.info("[DEMO] Simulating %d fake audio file(s).", len(wav_files))
         else:
@@ -674,6 +764,10 @@ def run_simulator(args: argparse.Namespace) -> None:
 
         time.sleep(sleep_seconds)
         consume_power(0.01, sleep_seconds) # Subtract 0.01mA/sec during idle
+        
+        # Increment simulation time by 1 hour (3600s) every 5-second loop in demo mode
+        if _demo_time_acceleration_enabled:
+            _demo_simulation_time += 3600  # Advance 1 hour in simulation time
 
 
 

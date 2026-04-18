@@ -1,6 +1,6 @@
 // ─── Config ───────────────────────────────────────────────────────
     const API_BASE = window.location.origin;
-    const POLL_MS = 30000;
+    const POLL_MS = 5000;
 
     async function apiFetch(path) {
       const resp = await fetch(API_BASE + path);
@@ -480,6 +480,11 @@
         detections.forEach(dt => detCount[dt.device_id] = (detCount[dt.device_id] || 0) + 1);
         const normDevices = devices.map(d => ({ ...d, count: detCount[d.id] || 0 }));
 
+        // Update simulation time from latest detection timestamp
+        if (detections && detections.length > 0) {
+          simulationTime = new Date(detections[0].timestamp).getTime();
+        }
+
         rebuildMap(normDevices, detections);
         renderDevices(normDevices);
         renderSpecies(species.length ? species : MOCK_SPECIES.map(s => ({ species: s.name, count: s.count })));
@@ -493,8 +498,15 @@
 
     // Init
     const clockEl = document.getElementById('clock');
+    let simulationTime = null;
+    
     function tickClock() {
-      clockEl.textContent = new Date().toLocaleTimeString([], { hour12: false });
+      // Use simulation time from latest detection, fallback to real time
+      if (simulationTime) {
+        clockEl.textContent = new Date(simulationTime).toLocaleTimeString([], { hour12: false });
+      } else {
+        clockEl.textContent = new Date().toLocaleTimeString([], { hour12: false });
+      }
     }
     tickClock(); // set immediately, no blank flash
     setInterval(tickClock, 1000);
