@@ -22,6 +22,15 @@ from flask import Flask, request, jsonify
 
 from lora_simulator import LoRaSimulator, load_lora_config
 
+# MQTT support for NIOT compliance
+try:
+    import paho.mqtt.client as mqtt
+    MQTT_AVAILABLE = True
+except ImportError:
+    MQTT_AVAILABLE = False
+    logger = logging.getLogger("gateway_simulator")
+    logger.warning("MQTT not available, using HTTP only")
+
 # Allow running from any directory
 sys.path.insert(0, str(Path(__file__).parent))
 from buffer import LocalBuffer
@@ -46,7 +55,7 @@ except ImportError:
 class Gateway:
     """Simulates a single cluster gateway"""
     
-    def __init__(self, cluster_config: Dict, server_url: str):
+    def __init__(self, cluster_config: Dict, server_url: str, mqtt_broker: Optional[str] = None, mqtt_port: int = 1883):
         self.cluster_id = cluster_config['id']
         self.gateway_id = cluster_config['gateway_id']
         self.server_url = server_url
@@ -67,6 +76,17 @@ class Gateway:
                 logger.info(f"{self.gateway_id}: BirdNET analyzer initialized")
             except Exception as e:
                 logger.warning(f"{self.gateway_id}: Failed to initialize BirdNET: {e}")
+        
+        # Initialize MQTT client if available
+        self.mqtt_client = None
+        if MQTT_AVAILABLE and mqtt_broker:
+            try:
+                self.mqtt_client = mqtt.Client()
+                self.mqtt_client.connect(mqtt_broker, mqtt_port, 60)
+                self.mqtt_client.loop_start()
+                logger.info(f"{self.gateway_id}: MQTT client connected to {mqtt_broker}:{mqtt_port}")
+            except Exception as e:
+                logger.warning(f"{self.gateway_id}: Failed to connect MQTT: {e}")
         
     def process_audio(self, audio_file: NamedTemporaryFile, node_id: str, timestamp: str) -> List[Dict]:
         """Process audio file with BirdNET"""
@@ -136,6 +156,18 @@ class Gateway:
     
     def forward_to_server(self, detection: Dict) -> bool:
         """Forward detection to central server via LoRa simulation"""
+        # Try MQTT first if available
+        if self.mqtt_client:
+            try:
+                topic = f"echosense/detections/{self.cluster_id}"
+                self.mqtt_client.publish(topic, json.dumps(detection))
+                logger.info(f"{self.gateway_id}: Published to MQTT {topic}")
+                self.forwarded_count += 1
+                return True
+            except Exception as e:
+                logger.warning(f"{self.gateway_id}: MQTT publish failed: {e}, falling back to HTTP")
+        
+        # Fallback to HTTP with LoRa simulation
         payload = json.dumps(detection).encode('utf-8')
         
         def callback(data):
@@ -272,6 +304,8 @@ def main():
     parser.add_argument("--server-url", default="http://localhost:8000/api/gateway/detections", help="Server URL")
     parser.add_argument("--port", type=int, default=9001, help="Gateway port")
     parser.add_argument("--auto-flush", type=int, default=10, help="Auto-flush interval in seconds")
+    parser.add_argument("--mqtt-broker", help="MQTT broker address (e.g., localhost)")
+    parser.add_argument("--mqtt-port", type=int, default=1883, help="MQTT broker port")
     
     args = parser.parse_args()
     
@@ -284,11 +318,13 @@ def main():
         clusters = [c for c in clusters if c['id'] == args.cluster]
     
     logger.info(f"Gateway simulator starting with {len(clusters)} cluster(s)")
+    if args.mqtt_broker:
+        logger.info(f"MQTT broker: {args.mqtt_broker}:{args.mqtt_port}")
     
     # Create gateways
     gateways = []
     for cluster in clusters:
-        gateway = Gateway(cluster, args.server_url)
+        gateway = Gateway(cluster, args.server_url, args.mqtt_broker, args.mqtt_port)
         gateways.append(gateway)
         logger.info(f"Created gateway {gateway.gateway_id} for cluster {gateway.cluster_id}")
     
