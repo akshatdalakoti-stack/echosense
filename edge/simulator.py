@@ -296,7 +296,7 @@ def generate_fake_detections(wav_path: Optional[Path] = None) -> List[Dict[str, 
         detections.append({
             "species": random.choice(_DEMO_SPECIES),
             "common_name": "Demo Bird",
-            "confidence": round(random.uniform(0.50, 1.0), 4),
+            "confidence": round(random.uniform(0.65, 1.0), 4),
             "start_time": start,
             "end_time": end,
             "source_file": filename,
@@ -464,6 +464,9 @@ def process_wav_file(
     confidence_threshold: float,
     device_id: str,
     demo: bool,
+    mqtt_client: Any = None,
+    mqtt_topic: str = "echosense/detections",
+    coap_uri: str = None,
 ) -> dict:
     """
     Run the full pipeline (VAD → BirdNET / demo → filter → send) for one file.

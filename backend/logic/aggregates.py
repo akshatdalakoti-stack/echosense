@@ -37,10 +37,12 @@ def refresh_hourly_aggregates(db: Session, hours: int = 24):
     
     # Upsert into hourly aggregates
     for hour, device_id, species, count in results:
+        # Convert string to datetime
+        hour_dt = datetime.strptime(hour, '%Y-%m-%d %H:%M:%S')
         existing = db.query(DetectionHourly).filter(
             DetectionHourly.device_id == device_id,
             DetectionHourly.species == species,
-            DetectionHourly.hour == hour
+            DetectionHourly.hour == hour_dt
         ).first()
         
         if existing:
@@ -49,7 +51,7 @@ def refresh_hourly_aggregates(db: Session, hours: int = 24):
             db.add(DetectionHourly(
                 device_id=device_id,
                 species=species,
-                hour=hour,
+                hour=hour_dt,
                 count=count
             ))
     
@@ -79,10 +81,12 @@ def refresh_daily_aggregates(db: Session, days: int = 90):
     )
     
     for date, device_id, species, count in results:
+        # Convert string to datetime
+        date_dt = datetime.strptime(date, '%Y-%m-%d')
         existing = db.query(DetectionDaily).filter(
             DetectionDaily.device_id == device_id,
             DetectionDaily.species == species,
-            DetectionDaily.date == date
+            DetectionDaily.date == date_dt
         ).first()
         
         if existing:
@@ -91,7 +95,7 @@ def refresh_daily_aggregates(db: Session, days: int = 90):
             db.add(DetectionDaily(
                 device_id=device_id,
                 species=species,
-                date=date,
+                date=date_dt,
                 count=count
             ))
     
@@ -121,10 +125,14 @@ def refresh_weekly_aggregates(db: Session, weeks: int = 104):
     )
     
     for week_start, device_id, species, count in results:
+        # Convert string to datetime (ISO week format: YYYY-Www)
+        year, week = map(int, week_start.split('-'))
+        # Get the Monday of the ISO week
+        week_dt = datetime.strptime(f"{year}-{week}-1", "%Y-%W-%w")
         existing = db.query(DetectionWeekly).filter(
             DetectionWeekly.device_id == device_id,
             DetectionWeekly.species == species,
-            DetectionWeekly.week_start == week_start
+            DetectionWeekly.week_start == week_dt
         ).first()
         
         if existing:
@@ -133,7 +141,7 @@ def refresh_weekly_aggregates(db: Session, weeks: int = 104):
             db.add(DetectionWeekly(
                 device_id=device_id,
                 species=species,
-                week_start=week_start,
+                week_start=week_dt,
                 count=count
             ))
     
@@ -163,10 +171,12 @@ def refresh_monthly_aggregates(db: Session, months: int = 36):
     )
     
     for month, device_id, species, count in results:
+        # Convert string to datetime
+        month_dt = datetime.strptime(month, '%Y-%m-%d')
         existing = db.query(DetectionMonthly).filter(
             DetectionMonthly.device_id == device_id,
             DetectionMonthly.species == species,
-            DetectionMonthly.month == month
+            DetectionMonthly.month == month_dt
         ).first()
         
         if existing:
@@ -175,7 +185,7 @@ def refresh_monthly_aggregates(db: Session, months: int = 36):
             db.add(DetectionMonthly(
                 device_id=device_id,
                 species=species,
-                month=month,
+                month=month_dt,
                 count=count
             ))
     

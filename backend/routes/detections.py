@@ -236,7 +236,7 @@ def get_today_detections_count(db: Session = Depends(get_db)):
     Returns the total count of detections for the current day.
     """
     today = datetime.now(timezone.utc).date()
-    start_of_today = datetime(today.year, today.month, today.day)
+    start_of_today = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
     count = db.query(func.count(Detection.id)).filter(Detection.timestamp >= start_of_today).scalar()
     return {"count": count}
 

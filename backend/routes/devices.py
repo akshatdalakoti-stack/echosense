@@ -43,9 +43,14 @@ class DeviceOut(BaseModel):
         from_attributes = True
 
 
-def _get_status(last_seen: datetime) -> str:
+def _get_status(last_seen: Optional[datetime]) -> str:
     """Determine device status based on last_seen timestamp."""
+    if last_seen is None:
+        return "offline"
     now = datetime.now(timezone.utc)
+    # Ensure last_seen is timezone-aware
+    if last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=timezone.utc)
     delta = now - last_seen
     if delta < timedelta(hours=1):
         return "online"
