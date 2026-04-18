@@ -38,7 +38,8 @@ echo "      ✓ Dependencies ready"
 
 # ── [1/3] Backend ─────────────────────────────────────────────────────────────
 echo ""
-echo "[1/3] Starting FastAPI backend..."
+echo "[1/3] Wiping database and starting FastAPI backend..."
+rm -f data/echosense.db data/echosense.db-shm data/echosense.db-wal
 uvicorn backend.main:app --port 8000 > backend.log 2>&1 &
 BACKEND_PID=$!
 sleep 3
@@ -56,7 +57,7 @@ echo "[2/3] Starting edge simulator (BirdNET mode)..."
 cd edge
 mkdir -p recordings
 
-python3 simulator.py --low-bandwidth --watch "$@" > edge_app.log 2>&1 &
+python3 simulator.py --watch "$@" > edge_app.log 2>&1 &
 echo "      ✓ Simulator watching  edge/recordings/  for .wav files"
 echo "        (logs → edge/edge_app.log)"
 

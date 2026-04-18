@@ -763,6 +763,16 @@ def run_simulator(args: argparse.Namespace) -> None:
                 )
                 total_sent += summary["sent"]
                 total_buffered += summary["buffered"]
+                
+                # Move processed file to processed/ directory (only in non-demo mode)
+                if not demo:
+                    processed_dir = audio_dir / "processed"
+                    processed_dir.mkdir(exist_ok=True)
+                    try:
+                        wav_path.rename(processed_dir / wav_path.name)
+                        logger.debug("Moved %s to processed/", wav_path.name)
+                    except Exception as e:
+                        logger.warning("Failed to move %s: %s", wav_path.name, e)
             except Exception as exc:
                 logger.error("Unhandled error for %s: %s", wav_path, exc, exc_info=True)
 
