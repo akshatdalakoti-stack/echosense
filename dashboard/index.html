@@ -32,41 +32,69 @@
 
     <!-- Top Bar -->
     <header class="top-bar interactive">
+
+      <!-- Brand -->
       <div class="brand">
         <div class="logo-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
             stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            <path d="M3 9l1-3 5 2 3-4 3 4 5-2 1 3M3 9c0 7 4 11 9 13 5-2 9-6 9-13"/>
           </svg>
         </div>
-        EchoSense
-      </div>
-
-      <div class="top-metrics">
-        <div class="t-metric"><span class="t-val" id="stat-shannon">—</span><span class="t-lab">Ecosystem Health
-            (H')</span></div>
-        <div class="t-metric"><span class="t-val" id="stat-richness">—</span><span class="t-lab">Unique Species</span>
+        <div class="brand-text">
+          <span class="brand-name">EchoSense</span>
+          <span class="brand-sub">Biodiversity Monitor</span>
         </div>
-        <div class="t-metric"><span class="t-val" id="stat-detections">—</span><span class="t-lab">Total
-            Detections</span></div>
-        <div class="t-metric"><span class="t-val" id="stat-nodes">—</span><span class="t-lab">Active Nodes</span></div>
-        <div class="t-metric"><span class="t-val" id="clock"
-            style="font-variant-numeric: tabular-nums; letter-spacing: 0.04em;">—</span><span class="t-lab">Local
-            Time</span></div>
       </div>
 
-      <a class="diversity-btn" href="/dashboard/diversity.html" id="diversity-nav-btn">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-        Diversity Analytics
-      </a>
+      <div class="nav-divider"></div>
 
-      <div class="status-badge" id="api-status">
-        <div class="status-dot"></div>
-        <span>Connecting</span>
+      <!-- Metrics -->
+      <div class="top-metrics">
+        <div class="t-metric">
+          <span class="t-val" id="stat-shannon">—</span>
+          <span class="t-lab">Shannon H'</span>
+        </div>
+        <div class="metric-sep"></div>
+        <div class="t-metric">
+          <span class="t-val" id="stat-richness">—</span>
+          <span class="t-lab">Species</span>
+        </div>
+        <div class="metric-sep"></div>
+        <div class="t-metric">
+          <span class="t-val" id="stat-detections">—</span>
+          <span class="t-lab">Detections</span>
+        </div>
+        <div class="metric-sep"></div>
+        <div class="t-metric">
+          <span class="t-val" id="stat-nodes">—</span>
+          <span class="t-lab">Active Nodes</span>
+        </div>
+        <div class="metric-sep"></div>
+        <div class="t-metric">
+          <span class="t-val" id="clock" style="font-variant-numeric:tabular-nums;letter-spacing:0.04em;">—</span>
+          <span class="t-lab">Sim Time</span>
+        </div>
       </div>
+
+      <div class="nav-divider"></div>
+
+      <!-- Right Actions -->
+      <div class="nav-actions">
+        <a class="diversity-btn" href="/dashboard/diversity.html" id="diversity-nav-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+          Diversity Analytics
+        </a>
+
+        <div class="status-badge" id="api-status">
+          <div class="status-dot live-pulse"></div>
+          <span>Connecting</span>
+        </div>
+      </div>
+
     </header>
 
     <!-- Side Panel (Detections & Summary) -->

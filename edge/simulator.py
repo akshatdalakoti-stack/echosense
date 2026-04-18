@@ -724,7 +724,7 @@ def run_simulator(args: argparse.Namespace) -> None:
     global _demo_time_acceleration_enabled, _demo_simulation_time
     if demo:
         _demo_time_acceleration_enabled = True
-        logger.info("  Time acceleration: 1 hour = 5 seconds (720x speed)")
+        logger.info("  Time acceleration: 1 day = 5 seconds (17280x speed)")
 
     while True:
         loop_start = time.monotonic()
@@ -790,9 +790,9 @@ def run_simulator(args: argparse.Namespace) -> None:
         time.sleep(sleep_seconds)
         consume_power(0.01, sleep_seconds) # Subtract 0.01mA/sec during idle
         
-        # Increment simulation time by 1 hour (3600s) every 5-second loop in demo mode
+        # Increment simulation time by 1 day (86400s) every 5-second loop in demo mode
         if _demo_time_acceleration_enabled:
-            _demo_simulation_time += 3600  # Advance 1 hour in simulation time
+            _demo_simulation_time += 86400  # Advance 1 day in simulation time
 
 
 
