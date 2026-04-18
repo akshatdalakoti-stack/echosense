@@ -16,6 +16,7 @@ class Detection(Base):
     longitude = Column(Float)
     battery_pct = Column(Integer)
     temp_c = Column(Integer)
+    hop_count = Column(Integer, default=0)  # Number of hops in mesh network
 
     __table_args__ = (
         UniqueConstraint('device_id', 'timestamp', 'species', name='uix_detection'),
@@ -29,6 +30,19 @@ class Device(Base):
     lng = Column(Float)
     last_seen = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     battery_pct = Column(Integer)
+
+class MeshTopology(Base):
+    __tablename__ = "mesh_topology"
+    id = Column(Integer, primary_key=True, index=True)
+    source_device_id = Column(String, index=True)
+    neighbor_device_id = Column(String, index=True)
+    signal_strength = Column(Float)  # RSSI in dBm
+    hop_count = Column(Integer, default=1)
+    last_seen = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    
+    __table_args__ = (
+        UniqueConstraint('source_device_id', 'neighbor_device_id', name='uix_mesh_link'),
+    )
 
 
 class DetectionHourly(Base):

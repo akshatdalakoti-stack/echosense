@@ -665,6 +665,19 @@ def run_simulator(args: argparse.Namespace) -> None:
             mqtt_topic = args.mqtt_topic
             logger.info("MQTT enabled: broker=%s:%d, topic=%s", args.mqtt_broker, args.mqtt_port, mqtt_topic)
 
+    # Mesh network initialization
+    mesh_network = None
+    if args.mesh:
+        try:
+            from mesh import MeshNetwork
+            mesh_network = MeshNetwork(device_id=device_id, listen_port=args.mesh_port)
+            mesh_network.start()
+            logger.info("Mesh networking enabled on port %d", args.mesh_port)
+        except ImportError:
+            logger.warning("Mesh networking requested but mesh module not available")
+        except Exception as e:
+            logger.error("Failed to initialize mesh network: %s", e)
+
     # TTN integration (uses MQTT)
     if args.ttn:
         if not MQTT_AVAILABLE:
@@ -940,6 +953,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         help="Logging verbosity.",
+    )
+    parser.add_argument(
+        "--mesh",
+        action="store_true",
+        help="Enable mesh networking mode for peer-to-peer device communication.",
+    )
+    parser.add_argument(
+        "--mesh-port",
+        type=int,
+        default=9000,
+        help="UDP port for mesh networking communication.",
     )
 
     return parser
