@@ -224,13 +224,20 @@
       oCard.classList.remove('active');
     }
 
-    function openDeviceDetail(d) {
+    let nodeActivityChart = null;
+
+    async function openDeviceDetail(d) {
+      // Destroy previous chart if any
+      if (nodeActivityChart) { nodeActivityChart.destroy(); nodeActivityChart = null; }
+
       const name = d.site_name || d.name || d.id;
       const bat = d.battery_pct ?? d.battery ?? 0;
       const temp = d.temp_c ?? d.temp ?? '--';
       const last = d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Just now';
+      const accent = getHex('--accent-primary');
 
       oContent.innerHTML = `
+        <div class="detail-card-body">
         <div class="d-header">
           <div class="d-title">${name}</div>
           <div class="d-subtitle" style="display:flex; align-items:center; gap:8px;">
@@ -238,19 +245,114 @@
             ID: ${d.id}
           </div>
         </div>
-        
+
         <div class="d-grid">
           <div class="d-stat"><div class="t-lab">Battery Level</div><div class="t-val">${bat}%</div></div>
           <div class="d-stat"><div class="t-lab">Temperature</div><div class="t-val">${temp}°C</div></div>
           <div class="d-stat" style="grid-column: span 2"><div class="t-lab">Last Communicated</div><div class="t-val" style="font-size:1rem">${last}</div></div>
           <div class="d-stat" style="grid-column: span 2"><div class="t-lab">Total Detections Logged</div><div class="t-val">${d.count || 0}</div></div>
         </div>
+
+        <div class="d-section-title">24h Activity Curve</div>
+        <div class="d-chart-box"><canvas id="nodeActivityCanvas"></canvas></div>
+        <div id="node-act-loading" style="color:var(--text-muted);font-size:0.8rem;text-align:center;margin-bottom:16px;">Loading activity…</div>
+
+        <div class="d-section-title">Recent Detections</div>
+        <div id="node-recent-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;">
+          <div style="color:var(--text-muted);font-size:0.85rem;">Loading…</div>
+        </div>
+        </div>
       `;
       oCard.classList.add('active');
+
+      // ── Fetch activity curve for this node ────────────────────────────
+      const actData = await apiFetchSafe('/api/analytics/activity-curve?device_id=' + encodeURIComponent(d.id));
+      const actLoadEl = document.getElementById('node-act-loading');
+      const actCanvas = document.getElementById('nodeActivityCanvas');
+      if (actCanvas && actData && actData.mean_detections && actData.mean_detections.length) {
+        if (actLoadEl) actLoadEl.style.display = 'none';
+        nodeActivityChart = new Chart(actCanvas, {
+          type: 'bar',
+          data: {
+            labels: Array.from({ length: 24 }, (_, i) => i),
+            datasets: [{
+              label: 'Avg Detections',
+              data: actData.mean_detections,
+              backgroundColor: `${accent}99`,
+              hoverBackgroundColor: accent,
+              borderRadius: 4,
+              borderSkipped: false,
+            }]
+          },
+          options: {
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: 'rgba(255,255,255,0.95)',
+                titleColor: '#2d3748', bodyColor: '#2d3748',
+                borderColor: '#e2e8f0', borderWidth: 1,
+                callbacks: { title: ctx => `Hour ${ctx[0].label}:00` }
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#718096', maxTicksLimit: 12 } },
+              y: {
+                title: { display: true, text: 'avg detections', color: '#718096', font: { size: 10 } },
+                grid: { color: '#f1f5f9' },
+                ticks: { color: '#718096', maxTicksLimit: 5 }
+              }
+            }
+          }
+        });
+      } else {
+        if (actLoadEl) actLoadEl.textContent = 'No activity data yet.';
+      }
+
+      // ── Fetch recent detections for this node ─────────────────────────
+      const recent = await apiFetchSafe('/api/detections?device_id=' + encodeURIComponent(d.id) + '&limit=10');
+      const listEl = document.getElementById('node-recent-list');
+      if (listEl) {
+        if (recent && recent.length) {
+          listEl.innerHTML = recent.map(det => {
+            const sp = det.species || 'Unknown';
+            const initials = sp.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+            const conf = det.confidence != null ? (det.confidence * 100).toFixed(0) + '%' : '—';
+            const ts = det.timestamp ? new Date(det.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+            return `
+              <div class="list-item" style="cursor:pointer;" onclick='openSpeciesDetail(${JSON.stringify({ name: sp, count: 1, site: name })})'>
+                <div class="item-icon" style="font-size:0.7rem;">${initials}</div>
+                <div class="item-content">
+                  <div class="item-title" style="font-size:0.88rem;">${sp}</div>
+                  <div class="item-sub">${ts}</div>
+                </div>
+                <div class="item-right">
+                  <div class="item-val" style="font-size:0.9rem;color:var(--accent-primary);">${conf}</div>
+                  <div class="item-sub">conf</div>
+                </div>
+              </div>`;
+          }).join('');
+        } else {
+          listEl.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem;">No detections yet for this node.</div>';
+        }
+      }
     }
+
 
     async function apiFetchSafe(path) {
       try { return await apiFetch(path); } catch { return null; }
+    }
+
+    // ── Bird image lookup via Wikipedia thumbnail API ──────────────────
+    async function fetchBirdImageUrl(scientificName) {
+      try {
+        const wikiTitle = scientificName.trim().replace(/\s+/g, '_');
+        const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`;
+        const resp = await fetch(url);
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        return data?.thumbnail?.source || data?.originalimage?.source || null;
+      } catch { return null; }
     }
 
     async function openSpeciesDetail(s) {
@@ -267,54 +369,107 @@
       const wikiName = name.trim().replace(/\s+/g, '_');
       const iNatName = encodeURIComponent(name.trim());
 
+      // Show card immediately with full-bleed hero placeholder + all content
       oContent.innerHTML = `
-        <div class="d-header">
-          <div class="d-title">${name}</div>
-          <div class="d-subtitle">Primary Region: ${s.site || 'Unknown'}</div>
-        </div>
-        <div class="d-stat" style="margin-bottom:24px;">
-          <div class="t-lab">Overall Detections</div>
-          <div class="t-val" style="font-size: 2.5rem; color: var(--accent-primary);">${s.count}</div>
-        </div>
-
-        <!-- Phenology Section -->
-        <div id="pheno-inject">
-          <div class="t-lab" style="margin-bottom:12px;">Temporal Analysis</div>
-          <div style="color:var(--text-muted); font-size: 0.85rem;">Retrieving ecosystem patterns...</div>
+        <!-- Full-bleed bird hero -->
+        <div id="bird-hero" class="bird-hero">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--text-muted);">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#4a8b71" stroke-width="1.5"><path d="M3 9l1-3 5 2 3-4 3 4 5-2 1 3M3 9c0 7 4 11 9 13 5-2 9-6 9-13"/></svg>
+            <span style="font-size:0.8rem;">Loading image…</span>
+          </div>
+          <!-- Name overlaid on hero, populated after image loads -->
+          <div class="bird-hero-overlay" id="bird-hero-overlay" style="display:none;">
+            <div class="bird-hero-title">${name}</div>
+            <div class="bird-hero-subtitle">📍 ${s.site || 'Field Detection'}</div>
+          </div>
         </div>
 
-        <!-- 24-hour activity chart -->
-        <div class="d-section-title">24-Hour Activity</div>
-        <div class="d-chart-box"><canvas id="speciesActivityCanvas"></canvas></div>
-        <div style="text-align:center; font-size:0.7rem; color:var(--text-muted); margin-bottom:4px;">Hour of Day (0–23)</div>
-        <div id="activity-loading" style="color:var(--text-muted);font-size:0.8rem;text-align:center;margin-bottom:8px;">Loading activity data…</div>
+        <div class="detail-card-body">
+          <div class="d-header" id="bird-text-header">
+            <div class="d-title">${name}</div>
+            <div class="d-subtitle">Primary Region: ${s.site || 'Unknown'}</div>
+          </div>
+          <div class="d-stat" style="margin-bottom:24px;">
+            <div class="t-lab">Overall Detections</div>
+            <div class="t-val" style="font-size: 2.5rem; color: var(--accent-primary);">${s.count}</div>
+          </div>
 
-        <!-- Detected by nodes chart -->
-        <div class="d-section-title">Detected by Nodes</div>
-        <div class="d-node-chart-box"><canvas id="speciesNodeCanvas"></canvas></div>
-        <div id="node-loading" style="color:var(--text-muted);font-size:0.8rem;text-align:center;margin-bottom:8px;">Loading node data…</div>
+          <!-- Phenology Section -->
+          <div id="pheno-inject">
+            <div class="t-lab" style="margin-bottom:12px;">Temporal Analysis</div>
+            <div style="color:var(--text-muted); font-size: 0.85rem;">Retrieving ecosystem patterns...</div>
+          </div>
 
-        <!-- External links -->
-        <div class="d-section-title">External Resources</div>
-        <div class="ext-links">
-          <a class="ext-link" href="https://ebird.org/species/${eBirdCode}" target="_blank" rel="noopener">
-            <div class="ext-link-icon">eB</div>
-            <span>eBird — ${name}</span>
-            <span class="ext-link-arrow">↗</span>
-          </a>
-          <a class="ext-link" href="https://www.inaturalist.org/taxa/search?q=${iNatName}" target="_blank" rel="noopener">
-            <div class="ext-link-icon">iN</div>
-            <span>iNaturalist — ${name}</span>
-            <span class="ext-link-arrow">↗</span>
-          </a>
-          <a class="ext-link" href="https://en.wikipedia.org/wiki/${wikiName}" target="_blank" rel="noopener">
-            <div class="ext-link-icon">W</div>
-            <span>Wikipedia — ${name}</span>
-            <span class="ext-link-arrow">↗</span>
-          </a>
+          <!-- 24-hour activity chart -->
+          <div class="d-section-title">24-Hour Activity</div>
+          <div class="d-chart-box"><canvas id="speciesActivityCanvas"></canvas></div>
+          <div style="text-align:center; font-size:0.7rem; color:var(--text-muted); margin-bottom:4px;">Hour of Day (0–23)</div>
+          <div id="activity-loading" style="color:var(--text-muted);font-size:0.8rem;text-align:center;margin-bottom:8px;">Loading activity data…</div>
+
+          <!-- Detected by nodes chart -->
+          <div class="d-section-title">Detected by Nodes</div>
+          <div class="d-node-chart-box"><canvas id="speciesNodeCanvas"></canvas></div>
+          <div id="node-loading" style="color:var(--text-muted);font-size:0.8rem;text-align:center;margin-bottom:8px;">Loading node data…</div>
+
+          <!-- External links -->
+          <div class="d-section-title">External Resources</div>
+          <div class="ext-links">
+            <a class="ext-link" href="https://ebird.org/species/${eBirdCode}" target="_blank" rel="noopener">
+              <div class="ext-link-icon">eB</div>
+              <span>eBird — ${name}</span>
+              <span class="ext-link-arrow">↗</span>
+            </a>
+            <a class="ext-link" href="https://www.inaturalist.org/taxa/search?q=${iNatName}" target="_blank" rel="noopener">
+              <div class="ext-link-icon">iN</div>
+              <span>iNaturalist — ${name}</span>
+              <span class="ext-link-arrow">↗</span>
+            </a>
+            <a class="ext-link" href="https://en.wikipedia.org/wiki/${wikiName}" target="_blank" rel="noopener">
+              <div class="ext-link-icon">W</div>
+              <span>Wikipedia — ${name}</span>
+              <span class="ext-link-arrow">↗</span>
+            </a>
+          </div>
         </div>
       `;
       oCard.classList.add('active');
+
+      // ── Fetch and inject bird photo in background ──────────────────────
+      const imgUrl = await fetchBirdImageUrl(name);
+      const hero = document.getElementById('bird-hero');
+      const heroOverlay = document.getElementById('bird-hero-overlay');
+      const textHeader = document.getElementById('bird-text-header');
+      if (hero) {
+        if (imgUrl) {
+          // Insert the image as first child so overlay sits on top
+          const img = document.createElement('img');
+          img.src = imgUrl;
+          img.alt = name;
+          hero.innerHTML = '';
+          hero.appendChild(img);
+          // Re-add overlay on top of image
+          const overlay = document.createElement('div');
+          overlay.className = 'bird-hero-overlay';
+          overlay.innerHTML = `
+            <div class="bird-hero-title">${name}</div>
+            <div class="bird-hero-subtitle">📍 ${s.site || 'Field Detection'} &nbsp;·&nbsp; ${s.count} detections</div>
+          `;
+          const credit = document.createElement('div');
+          credit.className = 'bird-hero-credit';
+          credit.textContent = 'Photo via Wikipedia';
+          hero.appendChild(overlay);
+          hero.appendChild(credit);
+          // Hide the duplicate text header below image
+          if (textHeader) textHeader.style.display = 'none';
+        } else {
+          hero.innerHTML = `
+            <div style="display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--text-muted);">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#4a8b71" stroke-width="1.2"><path d="M3 9l1-3 5 2 3-4 3 4 5-2 1 3M3 9c0 7 4 11 9 13 5-2 9-6 9-13"/></svg>
+              <span style="font-size:0.8rem;">No image available</span>
+            </div>
+          `;
+        }
+      }
 
       // ── Phenology ─────────────────────────────────────────────────────
       const pheno = await apiFetchSafe('/api/analytics/phenology?species=' + encodeURIComponent(name));
