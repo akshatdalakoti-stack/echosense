@@ -1,8 +1,8 @@
 """
 Gateway Simulator for Hierarchical Edge Architecture
 
-Simulates cluster gateways that receive data from nodes, run heavier models,
-and forward to the central server.
+Simulates cluster gateways that receive audio from nodes, run BirdNET,
+and forward results to the central server via LoRa simulation.
 """
 
 import argparse
@@ -12,13 +12,19 @@ import random
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, List, Optional
+from tempfile import NamedTemporaryFile
 
 import requests
 import yaml
 from flask import Flask, request, jsonify
 
-from lora_simulator import load_lora_config
+from lora_simulator import LoRaSimulator, load_lora_config
+
+# Allow running from any directory
+sys.path.insert(0, str(Path(__file__).parent))
+from buffer import LocalBuffer
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,14 +33,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger("gateway_simulator")
 
-# Demo species for heavier model re-inference
-_DEMO_SPECIES = [
-    "Pycnonotus leucogenys",
-    "Urocissa erythroryncha",
-    "Eumyias thalassinus",
-    "Turdus boulboul",
-    "Lophura leucomelanos",
-]
+# BirdNET imports (optional, fail gracefully)
+try:
+    from birdnetlib import Recording
+    from birdnetlib.analyzer import Analyzer
+    BIRDNET_AVAILABLE = True
+except ImportError:
+    BIRDNET_AVAILABLE = False
+    logger.warning("BirdNET not available, using fake detections")
 
 
 class Gateway:
@@ -46,76 +52,136 @@ class Gateway:
         self.server_url = server_url
         self.location = cluster_config.get("location", {})
         self.lora_config = load_lora_config(cluster_config)
+        self.lora_sim = LoRaSimulator(self.lora_config)
         self.detections_buffer: List[Dict] = []
+        self.buffer = LocalBuffer(f"buffer_{self.gateway_id}.csv")
         self.detection_count = 0
         self.forwarded_count = 0
         self.failed_count = 0
         
-    def receive_detection(self, detection: Dict) -> Dict:
-        """Receive detection from node"""
-        logger.info(f"{self.gateway_id}: Received from {detection.get('node_id')}")
+        # Initialize BirdNET analyzer if available
+        self.analyzer = None
+        if BIRDNET_AVAILABLE:
+            try:
+                self.analyzer = Analyzer()
+                logger.info(f"{self.gateway_id}: BirdNET analyzer initialized")
+            except Exception as e:
+                logger.warning(f"{self.gateway_id}: Failed to initialize BirdNET: {e}")
         
-        # Add gateway metadata
-        detection['gateway_id'] = self.gateway_id
-        detection['cluster_id'] = self.cluster_id
-        detection['gateway_timestamp'] = datetime.now(tz=timezone.utc).isoformat()
+    def process_audio(self, audio_file: NamedTemporaryFile, node_id: str, timestamp: str) -> List[Dict]:
+        """Process audio file with BirdNET"""
+        logger.info(f"{self.gateway_id}: Processing audio from {node_id}")
         
-        # Run heavier model for low-confidence detections
-        if detection.get('confidence', 0) < 0.7:
-            detection = self.run_heavier_model(detection)
+        detections = []
         
-        self.detections_buffer.append(detection)
-        self.detection_count += 1
+        if self.analyzer:
+            try:
+                recording = Recording(
+                    audio_file.name,
+                    lat=self.location.get("lat", 0.0),
+                    lon=self.location.get("lng", 0.0),
+                    date=datetime.now(tz=timezone.utc),
+                    min_conf=0.3
+                )
+                
+                result = self.analyzer.analyze(recording)
+                
+                for det in result:
+                    detections.append({
+                        "node_id": node_id,
+                        "cluster_id": self.cluster_id,
+                        "gateway_id": self.gateway_id,
+                        "species": det["common_name"],
+                        "confidence": det["confidence"],
+                        "timestamp": timestamp,
+                        "latitude": self.location.get("lat", 0.0),
+                        "longitude": self.location.get("lng", 0.0),
+                        "battery_pct": random.randint(80, 100),
+                        "temp_c": random.randint(20, 35),
+                    })
+                
+                logger.info(f"{self.gateway_id}: BirdNET found {len(detections)} detection(s)")
+            except Exception as e:
+                logger.error(f"{self.gateway_id}: BirdNET analysis failed: {e}")
+                # Fall back to fake detection
+                detections = [self.generate_fake_detection(node_id, timestamp)]
+        else:
+            # Fake detection if BirdNET not available
+            detections = [self.generate_fake_detection(node_id, timestamp)]
         
-        return detection
+        return detections
     
-    def run_heavier_model(self, detection: Dict) -> Dict:
-        """Simulate running heavier model for low-confidence detections"""
-        logger.info(f"{self.gateway_id}: Running heavier model for low-confidence detection")
+    def generate_fake_detection(self, node_id: str, timestamp: str) -> Dict:
+        """Generate fake detection for demo/testing"""
+        fake_species = [
+            "Pycnonotus leucogenys",
+            "Urocissa erythroryncha",
+            "Eumyias thalassinus",
+            "Turdus boulboul",
+            "Lophura leucomelanos",
+        ]
         
-        # Simulate processing time
-        time.sleep(random.uniform(0.5, 1.5))
-        
-        # Potentially improve confidence
-        current_conf = detection.get('confidence', 0)
-        improved_conf = min(0.95, current_conf + random.uniform(0.05, 0.15))
-        detection['confidence'] = round(improved_conf, 4)
-        detection['reprocessed'] = True
-        
-        return detection
+        return {
+            "node_id": node_id,
+            "cluster_id": self.cluster_id,
+            "gateway_id": self.gateway_id,
+            "species": random.choice(fake_species),
+            "confidence": round(random.uniform(0.7, 0.95), 4),
+            "timestamp": timestamp,
+            "latitude": self.location.get("lat", 0.0),
+            "longitude": self.location.get("lng", 0.0),
+            "battery_pct": random.randint(80, 100),
+            "temp_c": random.randint(20, 35),
+        }
     
     def forward_to_server(self, detection: Dict) -> bool:
-        """Forward detection to central server"""
-        try:
-            response = requests.post(
-                self.server_url,
-                json=detection,
-                timeout=10
-            )
-            if response.status_code == 200:
-                logger.info(f"{self.gateway_id}: Forwarded to server successfully")
-                self.forwarded_count += 1
-                return True
-            else:
-                logger.warning(f"{self.gateway_id}: Server returned {response.status_code}")
-                self.failed_count += 1
+        """Forward detection to central server via LoRa simulation"""
+        payload = json.dumps(detection).encode('utf-8')
+        
+        def callback(data):
+            try:
+                response = requests.post(
+                    self.server_url,
+                    json=json.loads(data.decode('utf-8')),
+                    timeout=10
+                )
+                if response.status_code == 200:
+                    logger.info(f"{self.gateway_id}: Forwarded to server successfully")
+                    return True
+                else:
+                    logger.warning(f"{self.gateway_id}: Server returned {response.status_code}")
+                    return False
+            except Exception as e:
+                logger.error(f"{self.gateway_id}: Forward failed: {e}")
                 return False
-        except Exception as e:
-            logger.error(f"{self.gateway_id}: Forward failed: {e}")
+        
+        success = self.lora_sim.send(payload, callback)
+        
+        if success:
+            self.forwarded_count += 1
+        else:
+            logger.warning(f"{self.gateway_id}: Packet lost (LoRa simulation)")
+            self.buffer.add(detection)
             self.failed_count += 1
-            return False
+        
+        return success
     
     def flush_buffer(self):
-        """Flush buffered detections to server"""
-        if not self.detections_buffer:
+        """Flush buffered detections to server with exponential backoff"""
+        buffered = self.buffer.get_all()
+        if not buffered:
             return
         
-        logger.info(f"{self.gateway_id}: Flushing {len(self.detections_buffer)} detections")
+        logger.info(f"{self.gateway_id}: Flushing {len(buffered)} buffered detections")
         
-        for detection in self.detections_buffer:
-            self.forward_to_server(detection)
-        
-        self.detections_buffer.clear()
+        for detection in buffered:
+            # Exponential backoff retry
+            for attempt in range(5):
+                if self.forward_to_server(detection):
+                    self.buffer.remove(detection)
+                    break
+                wait_time = 2 ** attempt  # 1s, 2s, 4s, 8s, 16s
+                time.sleep(wait_time)
     
     def get_stats(self) -> Dict:
         """Get gateway statistics"""
@@ -125,7 +191,7 @@ class Gateway:
             "detection_count": self.detection_count,
             "forwarded_count": self.forwarded_count,
             "failed_count": self.failed_count,
-            "buffer_size": len(self.detections_buffer),
+            "buffer_size": len(self.buffer.get_all()) if self.buffer else 0,
             "lora_config": {
                 "frequency": self.lora_config.frequency,
                 "bandwidth": self.lora_config.bandwidth,
@@ -135,7 +201,7 @@ class Gateway:
 
 
 class GatewayServer:
-    """Flask server to receive node detections"""
+    """Flask server to receive audio from nodes"""
     
     def __init__(self, gateway: Gateway, port: int):
         self.gateway = gateway
@@ -145,10 +211,38 @@ class GatewayServer:
         
     def setup_routes(self):
         @self.app.route('/detections', methods=['POST'])
-        def receive_detection():
-            detection = request.json
-            processed = self.gateway.receive_detection(detection)
-            return jsonify({"status": "received", "detection": processed}), 200
+        def receive_audio():
+            """Receive audio file from node"""
+            if 'audio' not in request.files:
+                return jsonify({"error": "No audio file provided"}), 400
+            
+            audio_file = request.files['audio']
+            node_id = request.form.get('node_id')
+            cluster_id = request.form.get('cluster_id')
+            timestamp = request.form.get('timestamp')
+            
+            if not node_id or not timestamp:
+                return jsonify({"error": "Missing metadata"}), 400
+            
+            logger.info(f"{self.gateway.gateway_id}: Received audio from {node_id}")
+            
+            # Save audio to temp file and process
+            with NamedTemporaryFile(delete=False, suffix='.wav') as temp_file:
+                audio_file.save(temp_file.name)
+                
+                # Process audio with BirdNET
+                detections = self.gateway.process_audio(temp_file, node_id, timestamp)
+                
+                # Forward each detection to server
+                for detection in detections:
+                    self.gateway.forward_to_server(detection)
+                    self.gateway.detection_count += 1
+                
+                return jsonify({
+                    "status": "processed",
+                    "detections": len(detections),
+                    "gateway_id": self.gateway.gateway_id
+                }), 200
         
         @self.app.route('/stats', methods=['GET'])
         def get_stats():
