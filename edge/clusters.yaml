@@ -1,0 +1,57 @@
+clusters:
+  - id: NKT
+    name: Nainital Region
+    gateway_id: GW-NKT-001
+    location:
+      lat: 29.3919
+      lng: 79.4542
+    lora:
+      frequency: 865.0
+      bandwidth: 50
+      power: 14
+      latency: 2000
+      packet_loss: 0.05
+    nodes:
+      - NKT-NODE-001
+      - NKT-NODE-002
+      - NKT-NODE-003
+      - NKT-NODE-004
+      - NKT-NODE-005
+
+  - id: RNK
+    name: Ranikhet Region
+    gateway_id: GW-RNK-001
+    location:
+      lat: 29.6465
+      lng: 79.6745
+    lora:
+      frequency: 865.2
+      bandwidth: 75
+      power: 10
+      latency: 1500
+      packet_loss: 0.04
+    nodes:
+      - RNK-NODE-001
+      - RNK-NODE-002
+      - RNK-NODE-003
+      - RNK-NODE-004
+      - RNK-NODE-005
+
+  - id: ALM
+    name: Almora Region
+    gateway_id: GW-ALM-001
+    location:
+      lat: 29.5953
+      lng: 79.6588
+    lora:
+      frequency: 865.4
+      bandwidth: 60
+      power: 12
+      latency: 1800
+      packet_loss: 0.06
+    nodes:
+      - ALM-NODE-001
+      - ALM-NODE-002
+      - ALM-NODE-003
+      - ALM-NODE-004
+      - ALM-NODE-005
