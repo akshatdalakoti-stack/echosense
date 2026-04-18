@@ -31,6 +31,7 @@
 
     let heatLayer = null;
     let mapMarkers = [];
+    let clusterMarkers = [];
 
     function getColorForStatus(status) {
       if (status === 'online') return 'var(--status-online)';
@@ -102,9 +103,44 @@
       });
     }
 
+    async function loadClusters() {
+      try {
+        const clusters = await apiFetch('/api/clusters');
+        clusterMarkers.forEach(m => m.remove());
+        clusterMarkers = [];
+
+        clusters.clusters.forEach(cluster => {
+          const lat = cluster.location?.lat;
+          const lng = cluster.location?.lng;
+          if (lat && lng) {
+            const marker = L.circleMarker([lat, lng], {
+              radius: 12,
+              fillColor: '#4299e1',
+              color: '#ffffff',
+              weight: 3,
+              fillOpacity: 1,
+              opacity: 1
+            })
+              .bindTooltip(`
+                <div style="font-family:'Inter',sans-serif;font-weight:600;padding:4px;">
+                  <div style="font-size:0.9rem;">${cluster.name}</div>
+                  <div style="font-size:0.75rem;color:#666;">Gateway: ${cluster.gateway_id}</div>
+                  <div style="font-size:0.75rem;color:#666;">Nodes: ${cluster.nodes?.length || 0}</div>
+                </div>
+              `, { direction: 'top', offset: [0, -15] })
+              .addTo(map);
+            clusterMarkers.push(marker);
+          }
+        });
+      } catch (err) {
+        console.error('Failed to load clusters:', err);
+      }
+    }
+
     // Initialize Map with mock instantly
     (() => {
       rebuildMap(MOCK_DEVICES, []);
+      loadClusters();
     })();
 
     // ─── UI Updaters ──────────────────────────────────────────────────
