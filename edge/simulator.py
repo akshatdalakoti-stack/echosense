@@ -403,6 +403,8 @@ def build_payload(
         "end_time": detection.get("end_time", 0.0),
         "latitude": float(os.environ.get("EDGE_LAT", 0.0)),
         "longitude": float(os.environ.get("EDGE_LNG", 0.0)),
+        "battery_pct": int(consume_power(0, 0)),
+        "temp_c": 25,
     }
 
 # Species index map for 22-byte binary LoRa packets (Nainital region)
