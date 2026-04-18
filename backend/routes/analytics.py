@@ -25,11 +25,18 @@ class TopSpecies(BaseModel):
     count: int
 
 
+class NodeDiversityInfo(BaseModel):
+    device_id: str
+    shannon_index: float
+
+
 class DiversityOut(BaseModel):
     species_richness: int
+    total_detections: int
     shannon_index: float
     simpson_index: float
     top_species: List[TopSpecies]
+    by_node: List[NodeDiversityInfo]
 
 
 class PhenologyOut(BaseModel):
@@ -160,11 +167,30 @@ def diversity(
     sorted_species = sorted(species_counts.items(), key=lambda x: x[1], reverse=True)[:5]
     top_species = [TopSpecies(species=s, count=c) for s, c in sorted_species]
 
+    # Calculate shannon index by node
+    by_node = []
+    node_counts = {}
+    for det in detections:
+        if det.device_id not in node_counts:
+            node_counts[det.device_id] = {}
+        node_counts[det.device_id][det.species] = node_counts[det.device_id].get(det.species, 0) + 1
+        
+    for d_id, sn_counts in node_counts.items():
+        n_total = sum(sn_counts.values()) or 1
+        n_shannon = 0.0
+        for count in sn_counts.values():
+            p = count / n_total
+            if p > 0:
+                n_shannon -= p * math.log(p)
+        by_node.append({"device_id": d_id, "shannon_index": round(n_shannon, 4)})
+
     return DiversityOut(
         species_richness=species_richness,
+        total_detections=len(detections),
         shannon_index=shannon_index,
         simpson_index=simpson_index,
         top_species=top_species,
+        by_node=by_node,
     )
 
 
@@ -335,3 +361,81 @@ def site_diversity_timeline(site_id: str, db: Session = Depends(get_db)):
         
     return results
 
+@router.get("/api/analytics/shannon-timeline")
+def shannon_timeline(db: Session = Depends(get_db)):
+    """Return daily Shannon index per device."""
+    # Build daily diversity for every node. We can reuse the site_diversity_timeline logic for all nodes.
+    devices = ["E-NK", "E-PG", "E-KB"]
+    results = []
+    
+    for device_id in devices:
+        # We can just fetch the daily pre-computed aggregates if they exist, or fallback to site_diversity_timeline logic
+        # For simplicity, calculate from raw detections grouped by day
+        detections = db.query(Detection).filter(Detection.device_id == device_id).order_by(Detection.timestamp.asc()).all()
+        if not detections:
+            continue
+            
+        unique_dates = sorted(list(set(d.timestamp.date() for d in detections)))
+        for d_date in unique_dates:
+            species_counts = {}
+            for det in detections:
+                if det.timestamp.date() == d_date:
+                    species_counts[det.species] = species_counts.get(det.species, 0) + 1
+                    
+            if not species_counts: continue
+            
+            total = sum(species_counts.values()) or 1
+            shannon_index = 0.0
+            for count in species_counts.values():
+                p = count / total
+                if p > 0:
+                    shannon_index -= p * math.log(p)
+                    
+            results.append({
+                "device_id": device_id,
+                "date": str(d_date),
+                "shannon_index": round(shannon_index, 4)
+            })
+            
+    return results
+
+@router.get("/api/analytics/richness-timeline")
+def richness_timeline(db: Session = Depends(get_db)):
+    """Return daily Species Richness per device."""
+    devices = ["E-NK", "E-PG", "E-KB"]
+    results = []
+    
+    for device_id in devices:
+        detections = db.query(Detection).filter(Detection.device_id == device_id).order_by(Detection.timestamp.asc()).all()
+        if not detections:
+            continue
+            
+        unique_dates = sorted(list(set(d.timestamp.date() for d in detections)))
+        for d_date in unique_dates:
+            species_set = set()
+            for det in detections:
+                if det.timestamp.date() == d_date:
+                    species_set.add(det.species)
+                    
+            if not species_set: continue
+            
+            results.append({
+                "device_id": device_id,
+                "date": str(d_date),
+                "species_richness": len(species_set)
+            })
+            
+    return results
+
+@router.get("/api/analytics/species-accumulation")
+def species_accumulation(db: Session = Depends(get_db)):
+    """Return the first time each species was discovered globally."""
+    detections = db.query(Detection).order_by(Detection.timestamp.asc()).all()
+    first_seen = {}
+    
+    for det in detections:
+        if det.species not in first_seen:
+            first_seen[det.species] = str(det.timestamp.date())
+            
+    results = [{"species": s, "first_seen_date": d} for s, d in first_seen.items()]
+    return results

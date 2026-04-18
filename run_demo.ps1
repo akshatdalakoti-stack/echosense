@@ -36,6 +36,13 @@ if (Test-Path "data\echosense.db") { Remove-Item -Force "data\echosense.db" }
 if (-not (Test-Path "data")) { New-Item -ItemType Directory "data" | Out-Null }
 Write-Host "      [OK] Fresh database ready"
 
+Write-Host "`n[1.5/4] Building React Dashboard..."
+Set-Location -Path "frontend"
+npm install --silent
+npm run build --silent
+Set-Location -Path $ProjectRoot
+Write-Host "      [OK] Dashboard built"
+
 Write-Host "`n[2/4] Starting FastAPI backend..."
 Start-Process -FilePath $venvPython -ArgumentList "-m","uvicorn","backend.main:app","--port","8000"
 
@@ -61,17 +68,17 @@ Write-Host "`n[3/4] Starting 3 edge simulators (Nainital region)..."
 Set-Location -Path "edge"
 $simulatorPython = "..\venv\Scripts\python.exe"
 
-Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--device-id","E-NK","--lat","29.3919","--lng","79.4542"
+Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--sleep","5","--device-id","E-NK","--lat","29.3919","--lng","79.4542"
 Write-Host "      [OK] E-NK  running"
 Start-Sleep -Seconds 1
 
-Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--device-id","E-PG","--lat","29.4351","--lng","79.3951"
+Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--sleep","5","--device-id","E-PG","--lat","29.4351","--lng","79.3951"
 Write-Host "      [OK] E-PG  running"
 Start-Sleep -Seconds 1
 
-Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--device-id","E-KB","--lat","29.3726","--lng","79.4231"
+Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","--low-bandwidth","--watch","--sleep","5","--device-id","E-KB","--lat","29.3726","--lng","79.4231"
 Write-Host "      [OK] E-KB  running"
 
 Write-Host "`nEchoSense is fully running!"
-Write-Host "    Dashboard  ->  http://127.0.0.1:8000/dashboard/index.html"
+Write-Host "    Dashboard  ->  http://127.0.0.1:8000/dashboard/"
 Write-Host "`nTo close the processes, you can close the newly opened console windows."

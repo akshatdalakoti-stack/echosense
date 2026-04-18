@@ -1,140 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
-
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EchoSense Dashboard</title>
-  <meta name="description" content="EchoSense real-time biodiversity monitoring dashboard.">
-
-  <!-- Dependencies -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-  <link rel="stylesheet" href="style.css">
-</head>
-
-<body>
-
-
-  <!-- Fullscreen Map Background -->
-  <div id="map-container">
-    <div id="map"></div>
-  </div>
-
-  <!-- Floating UI Layer -->
-  <div id="ui-layer">
-
-    <!-- Top Bar -->
-    <header class="top-bar interactive">
-
-      <!-- Brand -->
-      <div class="brand">
-        <div class="logo-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9l1-3 5 2 3-4 3 4 5-2 1 3M3 9c0 7 4 11 9 13 5-2 9-6 9-13"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <span class="brand-name">EchoSense</span>
-          <span class="brand-sub">Biodiversity Monitor</span>
-        </div>
-      </div>
-
-      <div class="nav-divider"></div>
-
-      <!-- Metrics -->
-      <div class="top-metrics">
-        <div class="t-metric">
-          <span class="t-val" id="stat-shannon">—</span>
-          <span class="t-lab">Shannon H'</span>
-        </div>
-        <div class="metric-sep"></div>
-        <div class="t-metric">
-          <span class="t-val" id="stat-richness">—</span>
-          <span class="t-lab">Species</span>
-        </div>
-        <div class="metric-sep"></div>
-        <div class="t-metric">
-          <span class="t-val" id="stat-detections">—</span>
-          <span class="t-lab">Detections</span>
-        </div>
-        <div class="metric-sep"></div>
-        <div class="t-metric">
-          <span class="t-val" id="stat-nodes">—</span>
-          <span class="t-lab">Active Nodes</span>
-        </div>
-        <div class="metric-sep"></div>
-        <div class="t-metric">
-          <span class="t-val" id="clock" style="font-variant-numeric:tabular-nums;letter-spacing:0.04em;">—</span>
-          <span class="t-lab">Sim Time</span>
-        </div>
-      </div>
-
-      <div class="nav-divider"></div>
-
-      <!-- Right Actions -->
-      <div class="nav-actions">
-        <a class="diversity-btn" href="/dashboard/diversity.html" id="diversity-nav-btn">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-          </svg>
-          Diversity Analytics
-        </a>
-
-        <div class="status-badge" id="api-status">
-          <div class="status-dot live-pulse"></div>
-          <span>Connecting</span>
-        </div>
-      </div>
-
-    </header>
-
-    <!-- Side Panel (Detections & Summary) -->
-    <aside class="side-panel interactive">
-
-      <!-- Chart Section -->
-      <div class="panel-section">
-        <div class="section-title">24h Activity Curve</div>
-        <div class="chart-box">
-          <canvas id="activityChart"></canvas>
-        </div>
-      </div>
-
-      <!-- Nodes Section -->
-      <div class="panel-section" style="padding-bottom: 12px;">
-        <div class="section-title">Active Field Nodes</div>
-        <div id="device-list" style="display: flex; flex-direction: column; gap: 8px;">
-          <!-- Node items -->
-        </div>
-      </div>
-
-      <!-- Log Section -->
-      <div class="panel-section">
-        <div class="section-title">Recent Detections</div>
-        <div class="scroll-area" id="species-timeline">
-          <!-- Detection items -->
-        </div>
-      </div>
-
-    </aside>
-
-  </div>
-
-  <!-- Detail Float Card -->
-  <div class="detail-card interactive" id="detail-card">
-    <div class="close-tag" onclick="closeOverlay()">✕</div>
-    <div id="detail-content"></div>
-  </div>
-
-  <script src="script.js"></script>
-</body>
-
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EchoSense Dashboard</title>
+    <meta name="description" content="EchoSense real-time biodiversity monitoring dashboard." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script type="module" crossorigin src="/dashboard/assets/index-CeV1Zkuf.js"></script>
+    <link rel="stylesheet" crossorigin href="/dashboard/assets/index-CCpUpNFz.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
 </html>
