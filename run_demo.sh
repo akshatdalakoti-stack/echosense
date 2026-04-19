@@ -19,13 +19,18 @@ echo "==========================================="
 echo ""
 echo "[0/4] Setting up Python environment & installing dependencies..."
 
-# Create venv if it doesn't exist or if it's potentially broken
-if [ ! -f "venv/bin/activate" ] || [ ! -d "venv/lib/python3.13" ]; then
-    echo "      Cleaning and creating virtual environment (Python 3.13)..."
+# Create venv if it doesn't exist
+if [ ! -d "venv" ]; then
+    echo "      Cleaning and creating virtual environment..."
     rm -rf venv
     python3 -m venv venv
 fi
-source venv/bin/activate
+
+if [ -f "venv/Scripts/activate" ]; then
+    source venv/Scripts/activate
+else
+    source venv/bin/activate
+fi
 
 # Upgrade pip and install all requirements
 pip install --quiet --upgrade pip setuptools wheel
@@ -46,7 +51,7 @@ echo "      ✓ Fresh database ready"
 # ── [2/4] Backend ─────────────────────────────────────────────────────────────
 echo ""
 echo "[2/4] Starting FastAPI backend..."
-uvicorn backend.main:app --port 8000 > backend.log 2>&1 &
+uvicorn backend.main:app --host 0.0.0.0 --port 8000 > backend.log 2>&1 &
 BACKEND_PID=$!
 sleep 3
 
