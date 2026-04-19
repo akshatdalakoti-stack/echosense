@@ -44,10 +44,10 @@ Set-Location -Path $ProjectRoot
 Write-Host "      [OK] Dashboard built"
 
 Write-Host "`n[2/4] Starting FastAPI backend..."
-Start-Process -FilePath $venvPython -ArgumentList "-m","uvicorn","backend.main:app","--port","8000"
+Start-Process -FilePath $venvPython -ArgumentList "-m","uvicorn","backend.main:app","--host","0.0.0.0","--port","8000"
 
 Start-Sleep -Seconds 5
-Write-Host "      [OK] Backend running  ->  http://127.0.0.1:8000"
+Write-Host "      [OK] Backend running  ->  http://127.0.0.1:8000  (LAN: http://192.168.137.1:8000)"
 
 Write-Host "      Registering 3 field nodes..."
 $headers = @{ "Content-Type" = "application/json" }
@@ -80,5 +80,7 @@ Start-Process -FilePath $simulatorPython -ArgumentList "simulator.py","--demo","
 Write-Host "      [OK] E-KB  running"
 
 Write-Host "`nEchoSense is fully running!"
-Write-Host "    Dashboard  ->  http://127.0.0.1:8000/dashboard/"
+Write-Host "    Dashboard (local) ->  http://127.0.0.1:8000/dashboard/"
+Write-Host "    Dashboard (LAN)   ->  http://192.168.137.1:8000/dashboard/"
+Write-Host "    Laptop B cmd      ->  python edge\laptop_b_sender.py --server-url http://192.168.137.1:8000"
 Write-Host "`nTo close the processes, you can close the newly opened console windows."
