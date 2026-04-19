@@ -63,7 +63,7 @@ static const char* WIFI_SSID     = "YOUR_SSID";
 static const char* WIFI_PASSWORD = "YOUR_PASSWORD";
 
 // ── Server ──────────────────────────────────────────────────────────────────
-static const char* SERVER_URL = "http://YOUR_SERVER_IP:8000/api/detections";
+static const char* SERVER_URL = "http://172.26.178.231:8000/api/detections";
 
 // ── Device identity & location ──────────────────────────────────────────────
 static const char* DEVICE_ID  = "echosense-001";
@@ -221,6 +221,14 @@ bool connectWiFi() {
   }
 
   Serial.printf("[WiFi] Connected — IP: %s\n", WiFi.localIP().toString().c_str());
+  
+  // Wait for WiFi to be fully stable before proceeding
+  delay(1000);
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[WiFi] Connection lost after initial connect");
+    return false;
+  }
+  
   return true;
 }
 
@@ -258,8 +266,14 @@ String getISO8601Timestamp() {
  *      "battery_pct":85,"temp_c":25}]
  * ═══════════════════════════════════════════════════════════════════════════ */
 bool postDetection(const String& timestamp) {
+  WiFiClient client;
   HTTPClient http;
-  http.begin(SERVER_URL);
+  
+  // Set timeout to 10 seconds to prevent indefinite hanging
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  
+  http.begin(client, SERVER_URL);
   http.addHeader("Content-Type", "application/json");
 
   // Build the JSON payload
@@ -277,14 +291,25 @@ bool postDetection(const String& timestamp) {
   Serial.printf("[HTTP] POSTing to %s\n", SERVER_URL);
   Serial.printf("[HTTP] Payload: %s\n", json.c_str());
 
-  int httpCode = http.POST(json);
+  int httpCode = -1;
+  int maxRetries = 3;
+  
+  for (int retry = 0; retry < maxRetries; retry++) {
+    if (retry > 0) {
+      Serial.printf("[HTTP] Retry %d/%d...\n", retry, maxRetries);
+      delay(1000 * retry);  // Exponential backoff: 1s, 2s, 3s
+    }
+    
+    httpCode = http.POST(json);
 
-  if (httpCode > 0) {
-    Serial.printf("[HTTP] Response code: %d\n", httpCode);
-    String response = http.getString();
-    Serial.printf("[HTTP] Response body: %s\n", response.c_str());
-  } else {
-    Serial.printf("[HTTP] POST failed: %s\n", http.errorToString(httpCode).c_str());
+    if (httpCode > 0) {
+      Serial.printf("[HTTP] Response code: %d\n", httpCode);
+      String response = http.getString();
+      Serial.printf("[HTTP] Response body: %s\n", response.c_str());
+      break;
+    } else {
+      Serial.printf("[HTTP] POST failed: %s\n", http.errorToString(httpCode).c_str());
+    }
   }
 
   http.end();

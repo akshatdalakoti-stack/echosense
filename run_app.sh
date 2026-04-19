@@ -28,6 +28,7 @@ if [ ! -f "venv/bin/activate" ]; then
     python3 -m venv venv
 fi
 source venv/bin/activate
+VENV_PYTHON="$(which python3)"
 
 pip install --quiet --upgrade pip
 pip install --quiet -r requirements.txt
@@ -40,7 +41,7 @@ echo "      ✓ Dependencies ready"
 echo ""
 echo "[1/3] Wiping database and starting FastAPI backend..."
 rm -f data/echosense.db data/echosense.db-shm data/echosense.db-wal
-uvicorn backend.main:app --port 8000 > backend.log 2>&1 &
+"$VENV_PYTHON" -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 > backend.log 2>&1 &
 BACKEND_PID=$!
 sleep 3
 
@@ -57,7 +58,7 @@ echo "[2/3] Starting edge simulator (BirdNET mode)..."
 cd edge
 mkdir -p recordings
 
-python3 simulator.py --watch "$@" > edge_app.log 2>&1 &
+"$VENV_PYTHON" simulator.py --watch "$@" > edge_app.log 2>&1 &
 echo "      ✓ Simulator watching  edge/recordings/  for .wav files"
 echo "        (logs → edge/edge_app.log)"
 

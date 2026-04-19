@@ -26,12 +26,13 @@ if [ ! -f "venv/bin/activate" ] || [ ! -d "venv/lib/python3.13" ]; then
     python3 -m venv venv
 fi
 source venv/bin/activate
+VENV_PYTHON="$(which python3)"
 
 # Upgrade pip and install all requirements
-pip install --quiet --upgrade pip setuptools wheel
-pip install --quiet -r requirements.txt
+"$VENV_PYTHON" -m pip install --quiet --upgrade pip setuptools wheel
+"$VENV_PYTHON" -m pip install --quiet -r requirements.txt
 # BirdNET + VAD
-pip install --quiet birdnetlib webrtcvad || \
+"$VENV_PYTHON" -m pip install --quiet birdnetlib webrtcvad || \
     echo "      ⚠  birdnetlib/webrtcvad install failed (demo mode will still work)"
 
 echo "      ✓ Dependencies ready"
@@ -46,7 +47,7 @@ echo "      ✓ Fresh database ready"
 # ── [2/4] Backend ─────────────────────────────────────────────────────────────
 echo ""
 echo "[2/4] Starting FastAPI backend..."
-uvicorn backend.main:app --port 8000 > backend.log 2>&1 &
+"$VENV_PYTHON" -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 > backend.log 2>&1 &
 BACKEND_PID=$!
 sleep 3
 
@@ -80,21 +81,21 @@ echo "[3/4] Starting 3 edge simulators (Nainital region)..."
 cd edge
 
 # Use 4-byte IDs to avoid binary protocol truncation
-python3 simulator.py --demo --low-bandwidth --watch \
+"$VENV_PYTHON" simulator.py --demo --low-bandwidth --watch \
     --device-id E-NK --lat 29.3919 --lng 79.4542 \
     > e_nk.log 2>&1 &
 echo "      ✓ E-NK  running  (logs → edge/e_nk.log)"
 
 sleep 1
 
-python3 simulator.py --demo --low-bandwidth --watch \
+"$VENV_PYTHON" simulator.py --demo --low-bandwidth --watch \
     --device-id E-PG --lat 29.4351 --lng 79.3951 \
     > e_pg.log 2>&1 &
 echo "      ✓ E-PG  running  (logs → edge/e_pg.log)"
 
 sleep 1
 
-python3 simulator.py --demo --low-bandwidth --watch \
+"$VENV_PYTHON" simulator.py --demo --low-bandwidth --watch \
     --device-id E-KB --lat 29.3726 --lng 79.4231 \
     > e_kb.log 2>&1 &
 echo "      ✓ E-KB  running  (logs → edge/e_kb.log)"
