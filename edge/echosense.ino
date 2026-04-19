@@ -59,16 +59,16 @@
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 // ── WiFi ────────────────────────────────────────────────────────────────────
-static const char* WIFI_SSID     = "YOUR_SSID";
-static const char* WIFI_PASSWORD = "YOUR_PASSWORD";
+static const char* WIFI_SSID     = "EchoSense-Hotspot";  // <-- set to your hotspot SSID
+static const char* WIFI_PASSWORD = "echosense123";       // <-- set to your hotspot password
 
 // ── Server ──────────────────────────────────────────────────────────────────
-static const char* SERVER_URL = "http://172.26.178.231:8000/api/detections";
+static const char* SERVER_URL = "http://192.168.137.1:8000/api/detections";  // Laptop A hotspot IP
 
 // ── Device identity & location ──────────────────────────────────────────────
-static const char* DEVICE_ID  = "echosense-001";
-static const float DEVICE_LAT = 28.6139;   // latitude  (decimal degrees)
-static const float DEVICE_LNG = 77.2090;   // longitude (decimal degrees)
+static const char* DEVICE_ID  = "ESP32-01";
+static const float DEVICE_LAT = 29.3919;   // Nainital latitude
+static const float DEVICE_LNG = 79.4542;   // Nainital longitude
 
 // ── NTP ─────────────────────────────────────────────────────────────────────
 static const char* NTP_SERVER     = "pool.ntp.org";
